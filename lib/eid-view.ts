@@ -1,6 +1,14 @@
 import type { EidCardData, EidPhase } from "@dafkedd/eid/react";
 import { formatAddress, formatDate, formatNationalNumber, fullName, photoDataUrl } from "@dafkedd/eid/react";
 
+/** Waar de Windows-setup van het eID-programma te downloaden is (zie npm run build:installer). */
+export const SETUP_URL = process.env.NEXT_PUBLIC_EID_SETUP_URL || "/downloads/projectx-eid-setup.exe";
+
+/** Fases waarin de gebruiker waarschijnlijk het eID-programma moet installeren of bijwerken. */
+export function needsInstall(phase: EidPhase): boolean {
+  return phase === "no-bridge" || phase === "bridge-outdated";
+}
+
 export type Tone = "ok" | "warn" | "err" | "info";
 
 /** Uitleg per fase van useEid(), voor de statusregel. */

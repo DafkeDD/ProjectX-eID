@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useEid } from "@dafkedd/eid/react";
-import { PHASE_TEXT, toEidView } from "@/lib/eid-view";
+import { PHASE_TEXT, SETUP_URL, needsInstall, toEidView } from "@/lib/eid-view";
 
 function Status() {
   const eid = useEid();
@@ -13,6 +13,14 @@ function Status() {
         <span className="badge" data-tone={phase.tone}>{eid.phase}</span>
         <span>{phase.text}</span>
       </div>
+      {needsInstall(eid.phase) && (
+        <p className="install">
+          <a className="button" href={SETUP_URL} download>
+            {eid.phase === "bridge-outdated" ? "eID-programma bijwerken" : "eID-programma installeren"}
+          </a>
+          <span className="muted small">Windows · geen beheerdersrechten nodig · start daarna vanzelf</span>
+        </p>
+      )}
       {eid.error && (
         <p className="muted">
           Fout <code>{eid.error.code}</code>: {eid.error.message}

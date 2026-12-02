@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readEid } from "@dafkedd/eid";
 import { MockEidClient, createSampleCard } from "@dafkedd/eid/mock";
 import { EidClient, formatNationalNumber } from "@dafkedd/eid/react";
-import { PHASE_TEXT, maskNationalNumber, toEidView } from "@/lib/eid-view";
+import { PHASE_TEXT, SETUP_URL, maskNationalNumber, needsInstall, toEidView } from "@/lib/eid-view";
 import { createEidClient } from "@/lib/eid-client";
 
 async function sampleCard() {
@@ -68,5 +68,17 @@ describe("createEidClient", () => {
   });
   it("anders de echte bridge", () => {
     expect(createEidClient("")).toBeInstanceOf(EidClient);
+  });
+});
+
+describe("installeren", () => {
+  it("toont de download alleen als het programma ontbreekt of verouderd is", () => {
+    expect(needsInstall("no-bridge")).toBe(true);
+    expect(needsInstall("bridge-outdated")).toBe(true);
+    expect(needsInstall("no-card")).toBe(false);
+    expect(needsInstall("done")).toBe(false);
+  });
+  it("wijst standaard naar de setup uit npm run build:installer", () => {
+    expect(SETUP_URL).toBe("/downloads/projectx-eid-setup.exe");
   });
 });

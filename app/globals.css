@@ -86,3 +86,13 @@ dl { margin: 0 0 12px; }
 dl > div { display: flex; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); }
 dt { flex: 0 0 170px; color: var(--muted); }
 dd { margin: 0; }
+
+.install { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+a.button {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--panel);
+  text-decoration: none;
+}
