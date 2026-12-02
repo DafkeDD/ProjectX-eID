@@ -18,7 +18,10 @@
     "eid:diag": "dafke-eid diag",
     "test": "vitest run",
     "check": "npm run typecheck && npm test && npm run build",
-    "build:installer": "node scripts/build-installer.mjs"
+    "build:installer": "node scripts/build-installer.mjs",
+    "version:patch": "node scripts/bump-version.mjs patch",
+    "version:minor": "node scripts/bump-version.mjs minor",
+    "version:major": "node scripts/bump-version.mjs major"
   },
   "dependencies": {
     "@dafkedd/eid": "file:vendor/dafkedd-eid-0.2.0.tgz",

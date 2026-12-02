@@ -1,0 +1,19 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+describe("release-workflow", () => {
+  const release = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+  const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  it("draait alleen op de branch release: tests, QA, ACC en dan release", () => {
+    expect(release).toMatch(/push:\n\s+branches: \[release\]/);
+    expect(release).toContain("uses: ./.github/workflows/ci.yml");
+    expect(release).not.toContain("workflow_dispatch");
+    expect(release).toMatch(/qa:[\s\S]*needs: ci[\s\S]*environment: qa/);
+    expect(release).toMatch(/acc:[\s\S]*needs: qa[\s\S]*environment: acc/);
+    expect(release).toMatch(/release:[\s\S]*needs: acc[\s\S]*environment: production/);
+    expect(ci).toContain("workflow_call:");
+  });
+  it("maakt geen release als de tag al bestaat", () => {
+    expect(release).toContain("steps.version.outputs.exists == 'false'");
+  });
+});
