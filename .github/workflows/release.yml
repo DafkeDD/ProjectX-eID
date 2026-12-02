@@ -1,0 +1,99 @@
+name: Release
+
+# Alleen op de branch `release` (meestal een merge main → release). Stappen, zoals in Azure DevOps:
+#   1. ci          alle tests (ci.yml)
+#   2. qa          uitrollen naar QA            (environment "qa")
+#   3. acc         uitrollen naar acceptatie    (environment "acc")
+#   4. release     tag v<versie> + GitHub-release (environment "production")
+# Met "Required reviewers" op een environment wacht die stap op een knop "Approve" in het tabblad Actions.
+# Bestaat tag v<versie> al, dan wordt er geen release gemaakt: verhoog eerst de versie (npm run version:patch).
+
+on:
+  push:
+    branches: [release]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  qa:
+    name: QA
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: qa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # TODO: hier uitrollen naar de QA-omgeving (bv. Azure Web App, Vercel of een eigen server).
+      - run: echo "QA-build klaar voor ${GITHUB_SHA::7}. Uitrollen naar QA is nog niet ingesteld."
+
+  acc:
+    name: ACC
+    needs: qa
+    runs-on: ubuntu-latest
+    environment: acc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # TODO: hier uitrollen naar de acceptatie-omgeving.
+      - run: echo "ACC-build klaar voor ${GITHUB_SHA::7}. Uitrollen naar ACC is nog niet ingesteld."
+
+  release:
+    name: Release
+    needs: acc
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Versie lezen
+        id: version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Tag v$version bestaat al: geen nieuwe release. Verhoog de versie met npm run version:patch."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Pakket maken
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          name="projectx-eid-${{ steps.version.outputs.version }}"
+          git archive --format=zip --prefix="$name/" -o "$name.zip" HEAD
+          sha256sum "$name.zip" > "$name.zip.sha256"
+      - name: Release maken
+        if: steps.version.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          gh release create "v$v" "projectx-eid-$v.zip" "projectx-eid-$v.zip.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "ProjectX eID $v" \
+            --generate-notes

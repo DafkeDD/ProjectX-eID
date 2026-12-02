@@ -5,6 +5,8 @@ on:
     branches: [main, developer]
   pull_request:
   workflow_dispatch:
+  # Ook aangeroepen door release.yml, vóór er een release gemaakt wordt.
+  workflow_call:
 
 permissions:
   contents: read
