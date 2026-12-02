@@ -17,7 +17,8 @@
     "eid:read:mock": "dafke-eid read --mock",
     "eid:diag": "dafke-eid diag",
     "test": "vitest run",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check": "npm run typecheck && npm test && npm run build",
+    "build:installer": "node scripts/build-installer.mjs"
   },
   "dependencies": {
     "@dafkedd/eid": "file:vendor/dafkedd-eid-0.2.0.tgz",
