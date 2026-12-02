@@ -1,7 +1,9 @@
 # ProjectX eID
 
+[English](README.md) · **Nederlands**
+
 Een kleine Next.js-app die een Belgische eID inleest, in de browser én via de opdrachtregel.
-Gebouwd op [`@dafkedd/eid`](https://github.com/DafkeDD/DafkeDD_EID). English: [README.md](README.md).
+Gebouwd op [`@dafkedd/eid`](https://github.com/DafkeDD/DafkeDD_EID).
 
 ## Hoe het werkt
 
