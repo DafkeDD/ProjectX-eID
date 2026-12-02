@@ -1,0 +1,7 @@
+{
+  "$comment": "Instellingen die in het eID-programma (dafke-eid) en de Windows-setup worden ingebakken. Zet hier het adres van ProjectX in productie bij. Geen token: wat in een programma zit, is niet geheim (zie README).",
+  "origins": ["http://localhost:3000"],
+  "authOrigins": [],
+  "testpage": true,
+  "setupName": "projectx-eid-setup"
+}

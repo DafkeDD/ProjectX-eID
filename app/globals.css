@@ -42,3 +42,57 @@ main {
 
 h1 { margin: 0 0 4px; font-size: 1.6rem; }
 .muted { color: var(--muted); }
+.small { font-size: 0.85rem; }
+a { color: var(--accent); }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-top: 16px;
+}
+
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.badge {
+  font: 600 0.75rem/1 ui-monospace, monospace;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+.badge[data-tone="ok"] { color: var(--ok); }
+.badge[data-tone="warn"] { color: var(--warn); }
+.badge[data-tone="err"] { color: var(--err); }
+.badge[data-tone="info"] { color: var(--accent); }
+
+button {
+  font: inherit;
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--panel);
+  cursor: pointer;
+}
+button.secondary { background: transparent; color: var(--accent); }
+button:disabled { opacity: 0.5; cursor: default; }
+
+.card { display: flex; flex-wrap: wrap; gap: 20px; }
+.card h2 { margin: 0 0 8px; }
+.photo { border-radius: 8px; object-fit: cover; }
+.details { flex: 1 1 260px; }
+dl { margin: 0 0 12px; }
+dl > div { display: flex; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+dt { flex: 0 0 170px; color: var(--muted); }
+dd { margin: 0; }
+
+.install { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+a.button {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--panel);
+  text-decoration: none;
+}

@@ -1,0 +1,110 @@
+# ProjectX eID
+
+A small Next.js app that reads a Belgian eID card, in the browser and from the command line.
+Built on [`@dafkedd/eid`](https://github.com/DafkeDD/DafkeDD_EID). Nederlands: [README.nl.md](README.nl.md).
+
+## How it works
+
+A browser cannot talk to a card reader. A small program runs on the PC, `dafke-eid` (the bridge),
+which talks to the reader via PC/SC and serves the card to allowed websites on `127.0.0.1:47820`.
+This app shows what the bridge reads.
+
+## Getting started
+
+Requires Node 20 or newer and a card reader with an eID (or the virtual card).
+
+```bash
+npm install
+npm run eid:bridge      # starts the bridge and allows http://localhost:3000
+npm run dev             # in a second terminal: http://localhost:3000
+```
+
+No card reader at hand? Open http://localhost:3000/?mock=1 (virtual card, no bridge needed),
+or run `npm run eid:bridge:mock` for a virtual reader through the real bridge.
+
+## Reading from the command line
+
+| Command | What |
+| --- | --- |
+| `npm run eid:readers` | List card readers |
+| `npm run eid:read` | Read the card (personal data masked) |
+| `npm run eid:read -- --full` | Show everything |
+| `npm run eid:read:json` | Everything as JSON (photo in base64) |
+| `npm run eid:read:mock` | Virtual card |
+| `npm run eid:diag` | Diagnostics for support |
+
+## Structure
+
+| Path | What |
+| --- | --- |
+| `app/page.tsx` | The page |
+| `components/eid-section.tsx` | Loads the reader in the browser only |
+| `components/eid-provider.tsx` | `ProjectEidProvider` around `EidProvider` |
+| `components/eid-reader.tsx` | Status and card data (`useEid()`) |
+| `lib/eid-client.ts` | Picks the real bridge or the virtual card (`?mock=1`) |
+| `lib/eid-view.ts` | Turns card data into what the page shows, with masking |
+| `installer/eid-installer.json` | Websites baked into the setup |
+| `scripts/build-installer.mjs` | Builds the Windows setup (`npm run build:installer`) |
+| `tests/` | Vitest tests with the virtual card |
+| `vendor/` | The `@dafkedd/eid` package as a `.tgz`, until it is published |
+
+## Installer for end users (Windows)
+
+End users need the eID program. One command builds a setup with ProjectX's websites already baked in:
+double-clicking is enough, no admin rights needed, and the program then starts automatically when
+the user signs in to Windows.
+
+1. Put ProjectX's production address in `installer/eid-installer.json` (`origins`, and
+   `authOrigins` if you use PIN login).
+2. Once: `winget install JRSoftware.InnoSetup`, and `npm install` in your DafkeDD_EID repo.
+3. Build (on Windows, Node 22 or 24):
+
+   ```powershell
+   $env:DAFKE_EID_REPO = "C:\path\to\DafkeDD_EID"
+   npm run build:installer
+   ```
+
+Result: `public/downloads/projectx-eid-setup.exe` (+ `.sha256`). The app automatically shows an
+"eID-programma installeren" button when the program is not running, pointing to this file (other
+address: `NEXT_PUBLIC_EID_SETUP_URL`). `npm run build:installer -- --dry-run` shows the steps without building.
+
+IT can deploy the setup silently: `projectx-eid-setup.exe /VERYSILENT /SUPPRESSMSGBOXES`
+(see `docs/uitrollen.md` in DafkeDD_EID for Intune and extra parameters).
+
+**No token in the setup.** Anything inside a program people download can be extracted, so a baked-in
+token is not secret. `build:installer` therefore refuses a `token` in `eid-installer.json`. If you do
+want a token, pass it per PC during silent install (`/TOKEN=…`) and deliver it to the web app over a
+secure channel. For plain reading, the list of allowed websites is enough.
+
+**Signing.** The setup is not signed, so Windows SmartScreen shows a warning ("More info" → "Run anyway").
+A code signing certificate is recommended for end users.
+
+## Using it in another repo
+
+1. Copy `vendor/dafkedd-eid-*.tgz` and install it: `npm install ./vendor/dafkedd-eid-0.2.0.tgz`.
+   Once the package is published, this becomes `npm install @dafkedd/eid`.
+2. Copy `components/` and `lib/` (or just what you need) and put `<EidSection />` on a page.
+3. Allow your website in the bridge: `npx dafke-eid serve --origin https://your-site.be`.
+   End users install the `dafke-eid` program (see the `@dafkedd/eid` docs).
+
+PIN login and server-side token validation are also possible: see `docs/aan-de-slag.md` in DafkeDD_EID.
+
+## Settings
+
+| Variable | Default | What |
+| --- | --- | --- |
+| `NEXT_PUBLIC_EID_BRIDGE_URL` | `http://127.0.0.1:47820` | Bridge address |
+
+## Development
+
+```bash
+npm run typecheck
+npm test
+npm run build
+npm run check          # all three
+```
+
+## Privacy
+
+Personal data stays in the browser: the app sends nothing to a server and stores nothing.
+National number and street are masked by default ("Toon alles" shows them).
