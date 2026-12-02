@@ -21,7 +21,8 @@
     "build:installer": "node scripts/build-installer.mjs",
     "version:patch": "node scripts/bump-version.mjs patch",
     "version:minor": "node scripts/bump-version.mjs minor",
-    "version:major": "node scripts/bump-version.mjs major"
+    "version:major": "node scripts/bump-version.mjs major",
+    "build:exe": "node scripts/build-exe.mjs"
   },
   "dependencies": {
     "@dafkedd/eid": "file:vendor/dafkedd-eid-0.2.0.tgz",
@@ -33,6 +34,8 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6",
     "typescript": "^5.9.0",
     "vitest": "^3.2.7"
   },
