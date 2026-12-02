@@ -43,8 +43,41 @@ or run `npm run eid:bridge:mock` for a virtual reader through the real bridge.
 | `components/eid-reader.tsx` | Status and card data (`useEid()`) |
 | `lib/eid-client.ts` | Picks the real bridge or the virtual card (`?mock=1`) |
 | `lib/eid-view.ts` | Turns card data into what the page shows, with masking |
+| `installer/eid-installer.json` | Websites baked into the setup |
+| `scripts/build-installer.mjs` | Builds the Windows setup (`npm run build:installer`) |
 | `tests/` | Vitest tests with the virtual card |
 | `vendor/` | The `@dafkedd/eid` package as a `.tgz`, until it is published |
+
+## Installer for end users (Windows)
+
+End users need the eID program. One command builds a setup with ProjectX's websites already baked in:
+double-clicking is enough, no admin rights needed, and the program then starts automatically when
+the user signs in to Windows.
+
+1. Put ProjectX's production address in `installer/eid-installer.json` (`origins`, and
+   `authOrigins` if you use PIN login).
+2. Once: `winget install JRSoftware.InnoSetup`, and `npm install` in your DafkeDD_EID repo.
+3. Build (on Windows, Node 22 or 24):
+
+   ```powershell
+   $env:DAFKE_EID_REPO = "C:\path\to\DafkeDD_EID"
+   npm run build:installer
+   ```
+
+Result: `public/downloads/projectx-eid-setup.exe` (+ `.sha256`). The app automatically shows an
+"eID-programma installeren" button when the program is not running, pointing to this file (other
+address: `NEXT_PUBLIC_EID_SETUP_URL`). `npm run build:installer -- --dry-run` shows the steps without building.
+
+IT can deploy the setup silently: `projectx-eid-setup.exe /VERYSILENT /SUPPRESSMSGBOXES`
+(see `docs/uitrollen.md` in DafkeDD_EID for Intune and extra parameters).
+
+**No token in the setup.** Anything inside a program people download can be extracted, so a baked-in
+token is not secret. `build:installer` therefore refuses a `token` in `eid-installer.json`. If you do
+want a token, pass it per PC during silent install (`/TOKEN=…`) and deliver it to the web app over a
+secure channel. For plain reading, the list of allowed websites is enough.
+
+**Signing.** The setup is not signed, so Windows SmartScreen shows a warning ("More info" → "Run anyway").
+A code signing certificate is recommended for end users.
 
 ## Using it in another repo
 
