@@ -107,6 +107,35 @@ npm run build
 npm run check          # alle drie
 ```
 
+## Releasen (QA → ACC → Release)
+
+Branches: `developer` (werk) → `main` (via PR) → `release` (via PR). Op `developer`, `main` en elke PR
+draaien alleen de tests (`ci.yml`). Alleen een push naar `release` start de releasestraat
+(`release.yml`), zoals in Azure DevOps:
+
+| Stap | Environment | Wat |
+| --- | --- | --- |
+| CI | — | Typecheck, tests en build op Linux en Windows |
+| QA | `qa` | Build voor QA (uitrollen nog in te vullen) |
+| ACC | `acc` | Build voor acceptatie (uitrollen nog in te vullen) |
+| Release | `production` | Tag `v<versie>` + GitHub-release met zip en sha256 |
+
+Een release maken:
+
+```bash
+npm run version:patch   # of version:minor / version:major, op developer
+```
+
+Commit, PR `developer → main`, daarna PR `main → release`. Na de merge loopt de straat. Bestaat de tag
+al, dan wordt er geen release gemaakt.
+
+**Knoppen om goed te keuren (eenmalig instellen).** Ga naar **Settings → Environments** en open `acc`
+en `production` (ze verschijnen na de eerste run, of maak ze met **New environment**). Vink
+**Required reviewers** aan, voeg jezelf toe en klik op **Save protection rules**. Daarna wacht die stap
+in het tabblad **Actions** op een knop **Review deployments → Approve and deploy**. Zet bij
+**Deployment branches and tags** eventueel **Selected branches: release**, zodat alleen `release` er mag
+uitrollen.
+
 ## Privacy
 
 Persoonsgegevens blijven in de browser: de app stuurt niets naar een server en bewaart niets.

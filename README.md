@@ -106,6 +106,34 @@ npm run build
 npm run check          # all three
 ```
 
+## Releasing (QA → ACC → Release)
+
+Branches: `developer` (work) → `main` (via PR) → `release` (via PR). On `developer`, `main` and every PR
+only the tests run (`ci.yml`). Only a push to `release` starts the release pipeline (`release.yml`),
+like in Azure DevOps:
+
+| Step | Environment | What |
+| --- | --- | --- |
+| CI | — | Typecheck, tests and build on Linux and Windows |
+| QA | `qa` | Build for QA (deployment still to be filled in) |
+| ACC | `acc` | Build for acceptance (deployment still to be filled in) |
+| Release | `production` | Tag `v<version>` + GitHub release with zip and sha256 |
+
+Making a release:
+
+```bash
+npm run version:patch   # or version:minor / version:major, on developer
+```
+
+Commit, PR `developer → main`, then PR `main → release`. After the merge the pipeline runs. If the tag
+already exists, no release is made.
+
+**Approval buttons (set up once).** Go to **Settings → Environments** and open `acc` and `production`
+(they appear after the first run, or create them with **New environment**). Tick **Required reviewers**,
+add yourself and click **Save protection rules**. That step then waits in the **Actions** tab for a
+**Review deployments → Approve and deploy** button. Optionally set **Deployment branches and tags** to
+**Selected branches: release** so only `release` can deploy there.
+
 ## Privacy
 
 Personal data stays in the browser: the app sends nothing to a server and stores nothing.
