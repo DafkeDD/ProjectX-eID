@@ -15,7 +15,9 @@
     "eid:read": "dafke-eid read",
     "eid:read:json": "dafke-eid read --json",
     "eid:read:mock": "dafke-eid read --mock",
-    "eid:diag": "dafke-eid diag"
+    "eid:diag": "dafke-eid diag",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "@dafkedd/eid": "file:vendor/dafkedd-eid-0.2.0.tgz",
@@ -27,7 +29,8 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.7"
   },
   "engines": {
     "node": ">=20"
