@@ -8,7 +8,14 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "eid:bridge": "dafke-eid serve --origin http://localhost:3000",
+    "eid:bridge:mock": "dafke-eid serve --mock --origin http://localhost:3000",
+    "eid:readers": "dafke-eid readers",
+    "eid:read": "dafke-eid read",
+    "eid:read:json": "dafke-eid read --json",
+    "eid:read:mock": "dafke-eid read --mock",
+    "eid:diag": "dafke-eid diag"
   },
   "dependencies": {
     "@dafkedd/eid": "file:vendor/dafkedd-eid-0.2.0.tgz",
