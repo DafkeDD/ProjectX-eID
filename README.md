@@ -1,7 +1,9 @@
 # ProjectX eID
 
+**English** · [Nederlands](README.nl.md)
+
 A small Next.js app that reads a Belgian eID card, in the browser and from the command line.
-Built on [`@dafkedd/eid`](https://github.com/DafkeDD/DafkeDD_EID). Nederlands: [README.nl.md](README.nl.md).
+Built on [`@dafkedd/eid`](https://github.com/DafkeDD/DafkeDD_EID).
 
 ## How it works
 
@@ -69,7 +71,7 @@ Result: `public/downloads/projectx-eid-setup.exe` (+ `.sha256`). The app automat
 address: `NEXT_PUBLIC_EID_SETUP_URL`). `npm run build:installer -- --dry-run` shows the steps without building.
 
 IT can deploy the setup silently: `projectx-eid-setup.exe /VERYSILENT /SUPPRESSMSGBOXES`
-(see `docs/uitrollen.md` in DafkeDD_EID for Intune and extra parameters).
+(see `docs/uitrollen.md` in DafkeDD_EID, in Dutch, for Intune and extra parameters).
 
 **No token in the setup.** Anything inside a program people download can be extracted, so a baked-in
 token is not secret. `build:installer` therefore refuses a `token` in `eid-installer.json`. If you do
@@ -87,7 +89,7 @@ A code signing certificate is recommended for end users.
 3. Allow your website in the bridge: `npx dafke-eid serve --origin https://your-site.be`.
    End users install the `dafke-eid` program (see the `@dafkedd/eid` docs).
 
-PIN login and server-side token validation are also possible: see `docs/aan-de-slag.md` in DafkeDD_EID.
+PIN login and server-side token validation are also possible: see `docs/aan-de-slag.md` in DafkeDD_EID (in Dutch).
 
 ## Settings
 
