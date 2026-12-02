@@ -3,14 +3,12 @@
  * Bouwt de Windows-setup van het eID-programma (dafke-eid) met de websites van ProjectX ingebakken.
  * Eindgebruikers dubbelklikken de setup: geen admin nodig, start automatisch bij aanmelden.
  *
- *   npm run build:installer                 → public/downloads/projectx-eid-setup.exe
- *   npm run build:installer -- --dry-run    → toont alleen de stappen
+ *   npm run build:installer                → public/downloads/projectx-eid-setup.exe (+ .sha256)
+ *   npm run build:installer -- --out <map> → setup in een andere map
  *
- * Vereist (alleen op Windows):
- *   - een kopie van de DafkeDD_EID-repo met `npm install` gedaan; pad via DAFKE_EID_REPO
- *     of --eid-repo (standaard ../DafkeDD_EID)
- *   - Node 22 of 24
- *   - Inno Setup 6.3+ (winget install JRSoftware.InnoSetup), of het pad naar ISCC.exe in ISCC
+ * Alles zit in deze repo: het programma komt uit het pakket @dafkedd/eid (scripts/build-exe.mjs),
+ * de setup uit installer/dafke-eid.iss. Vereist (alleen op Windows): Node 22 of 24 en Inno Setup 6.3+
+ * (winget install JRSoftware.InnoSetup), of het pad naar ISCC.exe in ISCC.
  *
  * Instellingen: installer/eid-installer.json. Er wordt bewust GEEN token ingebakken: iedereen die
  * de setup downloadt, kan het eruit halen.
@@ -52,27 +50,12 @@ export function readInstallerConfig(raw) {
   return { origins, authOrigins, testpage: raw.testpage !== false, setupName };
 }
 
-/** De commando's om programma en setup te bouwen (zonder ze uit te voeren). */
-export function installerSteps(config, { eidRepo, outDir, workDir, iscc = "ISCC.exe", node = "node" }) {
-  const exeArgs = [join(eidRepo, "scripts", "build-exe.mjs")];
-  for (const origin of config.origins) exeArgs.push("--origin", origin);
-  for (const origin of config.authOrigins) exeArgs.push("--auth-origin", origin);
-  if (!config.testpage) exeArgs.push("--no-testpage");
-  exeArgs.push("--out", workDir);
-  const version = JSON.parse(readFileSync(join(eidRepo, "packages", "eid", "package.json"), "utf8")).version;
-  const exe = join(workDir, "dafke-eid-windows-x64.exe");
+/** Het ISCC-commando dat de setup bouwt rond het programma `exe`. */
+export function setupCommand(config, { version, exe, outDir, iscc = "ISCC.exe", script = join(ROOT, "installer", "dafke-eid.iss") }) {
   return {
-    version,
-    exe,
+    command: iscc,
+    args: [`/DAppVersion=${version}`, `/DSourceExe=${exe}`, `/DOutputDir=${outDir}`, `/F${config.setupName}`, "/Q", script],
     setup: join(outDir, `${config.setupName}.exe`),
-    steps: [
-      { command: node, args: exeArgs, cwd: eidRepo },
-      {
-        command: iscc,
-        args: [`/DAppVersion=${version}`, `/DSourceExe=${exe}`, `/DOutputDir=${outDir}`, `/F${config.setupName}`, "/Q", join(eidRepo, "installer", "dafke-eid.iss")],
-        cwd: eidRepo,
-      },
-    ],
   };
 }
 
@@ -86,40 +69,32 @@ function findIscc() {
   return candidates.find((path) => existsSync(path));
 }
 
-function main() {
-  const { values } = parseArgs({ options: { "eid-repo": { type: "string" }, "dry-run": { type: "boolean" } } });
-  const eidRepo = resolve(values["eid-repo"] ?? process.env.DAFKE_EID_REPO ?? join(ROOT, "..", "DafkeDD_EID"));
-  if (!existsSync(join(eidRepo, "scripts", "build-exe.mjs"))) {
-    console.error(`DafkeDD_EID-repo niet gevonden in ${eidRepo}.\nGeef het pad mee: DAFKE_EID_REPO=<pad> of --eid-repo <pad>.`);
-    process.exit(1);
-  }
+async function main() {
+  const { values } = parseArgs({ options: { out: { type: "string" } } });
+  const outDir = resolve(values.out ?? join(ROOT, "public", "downloads"));
   const config = readInstallerConfig(JSON.parse(readFileSync(join(ROOT, "installer", "eid-installer.json"), "utf8")));
-  const dryRun = values["dry-run"] ?? false;
-  if (!dryRun && process.platform !== "win32") {
-    console.error("De setup kan alleen op Windows gebouwd worden (Inno Setup). Gebruik --dry-run om de stappen te zien.");
+  if (process.platform !== "win32") {
+    console.error("De setup kan alleen op Windows gebouwd worden (Inno Setup). Het programma alleen: node scripts/build-exe.mjs");
     process.exit(1);
   }
-  const iscc = dryRun ? "ISCC.exe" : findIscc();
+  const iscc = findIscc();
   if (!iscc) {
     console.error("Inno Setup (ISCC.exe) niet gevonden. Installeer het met: winget install JRSoftware.InnoSetup\nof zet het pad in de omgevingsvariabele ISCC.");
     process.exit(1);
   }
-  const plan = installerSteps(config, {
-    eidRepo,
-    outDir: join(ROOT, "public", "downloads"),
-    workDir: join(ROOT, "build", "installer"),
-    iscc,
-    node: process.execPath,
-  });
-  console.log(`▸ dafke-eid ${plan.version}, toegelaten: ${config.origins.join(", ")}`);
-  for (const step of plan.steps) {
-    console.log(`▸ ${[step.command, ...step.args].join(" ")}`);
-    if (!dryRun) execFileSync(step.command, step.args, { cwd: step.cwd, stdio: "inherit" });
-  }
-  if (dryRun) return;
-  const hash = createHash("sha256").update(readFileSync(plan.setup)).digest("hex");
-  writeFileSync(`${plan.setup}.sha256`, `${hash}  ${config.setupName}.exe\n`);
-  console.log(`✓ ${plan.setup}\n  sha256 ${hash}`);
+  const { buildExe } = await import("./build-exe.mjs");
+  const { exe, version } = await buildExe();
+  const step = setupCommand(config, { version, exe, outDir, iscc });
+  console.log(`▸ Setup bouwen: ${[step.command, ...step.args].join(" ")}`);
+  execFileSync(step.command, step.args, { stdio: "inherit" });
+  const hash = createHash("sha256").update(readFileSync(step.setup)).digest("hex");
+  writeFileSync(`${step.setup}.sha256`, `${hash}  ${config.setupName}.exe\n`);
+  console.log(`✓ ${step.setup}\n  sha256 ${hash}`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
+}
