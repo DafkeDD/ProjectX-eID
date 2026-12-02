@@ -1,7 +1,7 @@
 {
   "name": "projectx-eid",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "ProjectX-eID: Belgische eID inlezen in een Next.js-app met @dafkedd/eid",
   "type": "module",
   "scripts": {
