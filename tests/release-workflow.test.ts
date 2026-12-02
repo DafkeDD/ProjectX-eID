@@ -13,6 +13,13 @@ describe("release-workflow", () => {
     expect(release).toMatch(/release:[\s\S]*needs: acc[\s\S]*environment: production/);
     expect(ci).toContain("workflow_call:");
   });
+  it("hangt de Windows-setup uit CI aan de release", () => {
+    expect(ci).toMatch(/setup:[\s\S]*runs-on: windows-latest[\s\S]*npm run build:installer/);
+    expect(ci).toContain("name: windows-setup");
+    expect(ci).toContain("needs: [check, setup]");
+    expect(release).toContain("name: windows-setup");
+    expect(release).toMatch(/gh release create[^\n]*projectx-eid-setup-\$v\.exe/);
+  });
   it("maakt geen release als de tag al bestaat", () => {
     expect(release).toContain("steps.version.outputs.exists == 'false'");
   });

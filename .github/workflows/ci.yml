@@ -38,15 +38,58 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  setup:
+    name: setup (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Inno Setup klaarzetten
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe niet gevonden" }
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - run: npm run build:installer
+      - name: Setup testen (stil installeren, starten, verwijderen)
+        shell: pwsh
+        run: |
+          $setup = "public\downloads\projectx-eid-setup.exe"
+          Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          $exe = "$env:LOCALAPPDATA\DafkeDD\eid\dafke-eid.exe"
+          if (-not (Test-Path $exe)) { throw "Niet geïnstalleerd: $exe ontbreekt" }
+          $version = & $exe --version
+          Write-Host "Geïnstalleerd: dafke-eid $version"
+          & $exe read --mock
+          if ($LASTEXITCODE -ne 0) { throw "dafke-eid read --mock mislukt" }
+          Start-Process -FilePath "$env:LOCALAPPDATA\DafkeDD\eid\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
+          Start-Sleep -Seconds 3
+          if (Test-Path $exe) { throw "Na verwijderen staat $exe er nog" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup
+          path: |
+            public/downloads/projectx-eid-setup.exe
+            public/downloads/projectx-eid-setup.exe.sha256
+          if-no-files-found: error
+
   # Eén vaste naam om als vereiste check voor main in te stellen.
   ci-check:
     name: CI-check
     if: always()
-    needs: [check]
+    needs: [check, setup]
     runs-on: ubuntu-latest
     steps:
       - run: |
-          if [ "${{ needs.check.result }}" != "success" ]; then
-            echo "check: ${{ needs.check.result }}"
+          echo "check: ${{ needs.check.result }}, setup: ${{ needs.setup.result }}"
+          if [ "${{ needs.check.result }}" != "success" ] || [ "${{ needs.setup.result }}" != "success" ]; then
             exit 1
           fi

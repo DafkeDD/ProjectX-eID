@@ -4,7 +4,7 @@ name: Release
 #   1. ci          alle tests (ci.yml)
 #   2. qa          uitrollen naar QA            (environment "qa")
 #   3. acc         uitrollen naar acceptatie    (environment "acc")
-#   4. release     tag v<versie> + GitHub-release (environment "production")
+#   4. release     tag v<versie> + GitHub-release met de Windows-setup (environment "production")
 # Met "Required reviewers" op een environment wacht die stap op een knop "Approve" in het tabblad Actions.
 # Bestaat tag v<versie> al, dan wordt er geen release gemaakt: verhoog eerst de versie (npm run version:patch).
 
@@ -87,13 +87,21 @@ jobs:
           name="projectx-eid-${{ steps.version.outputs.version }}"
           git archive --format=zip --prefix="$name/" -o "$name.zip" HEAD
           sha256sum "$name.zip" > "$name.zip.sha256"
+      - name: Windows-setup ophalen (uit de CI-stap)
+        if: steps.version.outputs.exists == 'false'
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-setup
+          path: setup
       - name: Release maken
         if: steps.version.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           v="${{ steps.version.outputs.version }}"
-          gh release create "v$v" "projectx-eid-$v.zip" "projectx-eid-$v.zip.sha256" \
+          cp setup/projectx-eid-setup.exe "projectx-eid-setup-$v.exe"
+          (cd setup && sha256sum projectx-eid-setup.exe | sed "s/projectx-eid-setup.exe/projectx-eid-setup-$v.exe/") > "projectx-eid-setup-$v.exe.sha256"
+          gh release create "v$v" "projectx-eid-setup-$v.exe" "projectx-eid-setup-$v.exe.sha256" "projectx-eid-$v.zip" "projectx-eid-$v.zip.sha256" \
             --target "$GITHUB_SHA" \
             --title "ProjectX eID $v" \
             --generate-notes
