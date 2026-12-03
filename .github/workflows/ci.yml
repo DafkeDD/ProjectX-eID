@@ -97,15 +97,33 @@ jobs:
             public/downloads/projectx-eid-setup.exe.sha256
           if-no-files-found: error
 
+  # Het Docker-image voor QA, ACC en productie moet blijven bouwen (zie Dockerfile en deploy/).
+  docker:
+    name: docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t projectx-eid:ci .
+      - name: Container starten en controleren
+        run: |
+          docker run -d --name projectx-ci -p 3000:3000 projectx-eid:ci
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:3000/; then echo "OK"; exit 0; fi
+            sleep 2
+          done
+          docker logs projectx-ci
+          exit 1
+
   # Eén vaste naam om als vereiste check voor main in te stellen.
   ci-check:
     name: CI-check
     if: always()
-    needs: [check, setup]
+    needs: [check, setup, docker]
     runs-on: ubuntu-latest
     steps:
       - run: |
-          echo "check: ${{ needs.check.result }}, setup: ${{ needs.setup.result }}"
-          if [ "${{ needs.check.result }}" != "success" ] || [ "${{ needs.setup.result }}" != "success" ]; then
+          echo "check: ${{ needs.check.result }}, setup: ${{ needs.setup.result }}, docker: ${{ needs.docker.result }}"
+          if [ "${{ needs.check.result }}" != "success" ] || [ "${{ needs.setup.result }}" != "success" ] || [ "${{ needs.docker.result }}" != "success" ]; then
             exit 1
           fi
