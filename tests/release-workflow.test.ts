@@ -26,6 +26,16 @@ describe("release-workflow", () => {
     expect(ci).toContain("WaitForExit(");
     expect(ci.match(/timeout-minutes:/g)?.length).toBeGreaterThanOrEqual(3);
   });
+  it("publiceert @dafkedd/eid naar npmjs.com en GitHub Packages, alleen nieuwe versies", () => {
+    expect(release).toContain("packages: write");
+    expect(release).toContain("secrets.NPM_TOKEN");
+    expect(release).toMatch(/npm publish -w @dafkedd\/eid --access public[^\n]*registry\.npmjs\.org/);
+    expect(release).toMatch(/npm publish -w @dafkedd\/eid --registry https:\/\/npm\.pkg\.github\.com/);
+    expect(release.match(/npm view "@dafkedd\/eid@\$version"/g)?.length).toBe(2);
+  });
+  it("bouwt het pakket voor de Windows-setup", () => {
+    expect(ci).toMatch(/setup:[\s\S]*npm run build:eid[\s\S]*npm run build:installer/);
+  });
   it("maakt geen release als de tag al bestaat", () => {
     expect(release).toContain("steps.version.outputs.exists == 'false'");
   });

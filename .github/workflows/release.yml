@@ -4,7 +4,8 @@ name: Release
 #   1. ci          alle tests (ci.yml)
 #   2. qa          uitrollen naar QA            (environment "qa")
 #   3. acc         uitrollen naar acceptatie    (environment "acc")
-#   4. release     tag v<versie> + GitHub-release met de Windows-setup (environment "production")
+#   4. release     tag v<versie> + GitHub-release met de Windows-setup (environment "production"),
+#                  en @dafkedd/eid naar npmjs.com en GitHub Packages als die versie daar nog niet staat
 # Met "Required reviewers" op een environment wacht die stap op een knop "Approve" in het tabblad Actions.
 # Bestaat tag v<versie> al, dan wordt er geen release gemaakt: verhoog eerst de versie (npm run version:patch).
 
@@ -62,6 +63,8 @@ jobs:
     environment: production
     permissions:
       contents: write
+      packages: write
+      id-token: write # npm provenance
     steps:
       - uses: actions/checkout@v4
         with:
@@ -105,3 +108,35 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "ProjectX eID $v" \
             --generate-notes
+
+      # ── @dafkedd/eid publiceren (los van de app-tag: alleen als deze pakketversie nog niet bestaat) ──
+      - name: Pakket bouwen
+        run: |
+          npm ci
+          npm run build:eid
+      - name: Naar npmjs.com
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::warning::Geen secret NPM_TOKEN: @dafkedd/eid niet naar npmjs.com gepubliceerd (zie README, Releasen)."
+            exit 0
+          fi
+          printf '//registry.npmjs.org/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > "$RUNNER_TEMP/npmrc-npmjs"
+          version=$(node -p "require('./packages/eid/package.json').version")
+          if npm view "@dafkedd/eid@$version" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "::notice::@dafkedd/eid@$version staat al op npmjs.com."
+          else
+            npm publish -w @dafkedd/eid --access public --provenance --registry https://registry.npmjs.org --userconfig "$RUNNER_TEMP/npmrc-npmjs"
+          fi
+      - name: Naar GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          printf '//npm.pkg.github.com/:_authToken=%s\n@dafkedd:registry=https://npm.pkg.github.com\n' "$NODE_AUTH_TOKEN" > "$RUNNER_TEMP/npmrc-github"
+          version=$(node -p "require('./packages/eid/package.json').version")
+          if npm view "@dafkedd/eid@$version" version --userconfig "$RUNNER_TEMP/npmrc-github" >/dev/null 2>&1; then
+            echo "::notice::@dafkedd/eid@$version staat al op GitHub Packages."
+          else
+            npm publish -w @dafkedd/eid --registry https://npm.pkg.github.com --userconfig "$RUNNER_TEMP/npmrc-github"
+          fi
