@@ -34,8 +34,8 @@ export default defineConfig([
   // treeshake uit: rollup zou de directive weghalen.
   { ...common, entry: { react }, treeshake: false, banner: { js: '"use client";' } },
   {
-    // De bridge als commando: `npx dafke-eid`.
-    entry: { cli: "src/node/cli.ts" },
+    // De bridge als commando: `npx dafke-eid`. skill.js: voor scripts/postinstall.mjs (geen subpad).
+    entry: { cli: "src/node/cli.ts", skill: "src/node/skill.ts" },
     format: ["esm"],
     platform: "node",
     target: "node20",

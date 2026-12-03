@@ -45,6 +45,24 @@ or `<EidProvider client={new MockEidClient()}>` from `@dafkedd/eid/mock` without
 | `@dafkedd/eid/server` | Node | `EidAuthenticator`, `verifyEidToken`: signature, chain to Belgium Root CA, OCSP |
 | `@dafkedd/eid/nestjs` | Node | `EidAuthModule.forRoot()`, `EidAuthService` |
 
+## Claude Code skill
+
+The package ships a [Claude Code skill](https://code.claude.com/docs/en/skills) that explains how
+everything fits together (reading, PIN login, the bridge, allowed websites, the installer, security).
+`npm install @dafkedd/eid` places it in your project as `.claude/skills/dafkedd-eid/SKILL.md`;
+commit it so the whole team has it.
+
+The postinstall is best effort: it does not run with pnpm 10+, bun or `--ignore-scripts`, and is
+skipped in CI (`CI=true`) and for global installs. In those cases, or after an upgrade, run:
+
+```bash
+npx dafke-eid skill            # current folder; --dir <path> for another one
+```
+
+A placed skill carries a `<!-- @dafkedd/eid <version> … -->` line and is updated on upgrades. Remove
+that line to keep your own edits (only `--force` overwrites it then). `DAFKE_EID_SKILL=0` turns the
+postinstall off. Details (Dutch): [docs/claude-skill.md](docs/claude-skill.md).
+
 Five-minute quick start (Next.js + NestJS, Dutch): https://github.com/DafkeDD/ProjectX-eID/blob/main/packages/eid/docs/aan-de-slag.md
 
 Documentation (Dutch): https://github.com/DafkeDD/ProjectX-eID/tree/main/packages/eid/docs

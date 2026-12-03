@@ -94,6 +94,9 @@ A code signing certificate is recommended for end users.
 2. Copy `components/` and `lib/` (or just what you need) and put `<EidSection />` on a page.
 3. Allow your website in the bridge: `npx dafke-eid serve --origin https://your-site.be`.
    End users install the `dafke-eid` program (see the `@dafkedd/eid` docs).
+4. Claude Code: `npm install` puts a skill in `.claude/skills/dafkedd-eid/` that explains the whole
+   package to Claude. Not there (pnpm, bun, `--ignore-scripts`)? Run `npx dafke-eid skill`.
+   See [packages/eid/README.md](packages/eid/README.md#claude-code-skill).
 
 PIN login and server-side token validation are also possible: see `packages/eid/docs/aan-de-slag.md` (in Dutch).
 
