@@ -17,7 +17,8 @@ import { configFromEnv, readConfigFile, resolveConfig, type BridgeConfig } from 
 import { install, uninstall, openInBrowser, defaultInstallDeps, type InstallResult, type UninstallResult } from "./install";
 import { Logbook } from "./logbook";
 import { appDir, embeddedConfig, isSea, runningInstalled } from "./runtime";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { describeSkillResult, installSkill } from "./skill";
 
 export const HELP = `dafke-eid ${VERSION}
 
@@ -34,6 +35,7 @@ Commando's:
   diag                  Toon de ruwe PC/SC-toestand (zonder persoonsgegevens)
   install               Installeer voor deze gebruiker, met autostart en snelkoppeling
   uninstall             Verwijder de installatie
+  skill                 Zet de Claude Code-skill in dit project (.claude/skills/dafkedd-eid)
 
 Opties voor serve:
   --port <poort>        Poort op 127.0.0.1 (standaard ${DEFAULT_BRIDGE_PORT}, of DAFKE_EID_PORT)
@@ -52,6 +54,10 @@ Opties voor install / uninstall:
   --silent              Geen browser openen, niet wachten (voor IT-uitrol)
   --from-setup          (install, Windows) aangeroepen door de setup: geen eigen Apps-vermelding
   --keep-files          (uninstall) bestanden laten staan; alleen autostart en snelkoppeling weg
+
+Opties voor skill:
+  --dir <pad>           Projectmap (standaard de huidige map)
+  --force               Ook een eigen versie (zonder markering) overschrijven
 
 Opties voor read:
   --reader <naam>       Gebruik deze kaartlezer (standaard: de eerste met een kaart)
@@ -103,6 +109,10 @@ export interface CliDeps {
   createReader(options: { mock: boolean; debug?: boolean; onError?: (error: unknown) => void }): Promise<EidReader>;
   createBackend?(options: { mock: boolean }): Promise<PcscBackend>;
   system?: Partial<SystemDeps>;
+  /** Huidige map (tests). */
+  cwd?(): string;
+  /** Bron van de skill (tests: de map skill/ in de broncode). */
+  skillTemplate?: string;
 }
 
 export const MOCK_READER_NAME = "DafkeDD Virtuele Lezer";
@@ -145,12 +155,14 @@ interface ParsedArgs {
   silent: boolean;
   fromSetup: boolean;
   keepFiles: boolean;
+  dir: string | undefined;
+  force: boolean;
   version: boolean;
   help: boolean;
 }
 
 function parseArgs(argv: readonly string[]): ParsedArgs | string {
-  const args: ParsedArgs = { command: undefined, reader: undefined, full: false, json: false, photo: true, mock: false, debug: false, port: undefined, origins: [], authOrigins: [], token: undefined, testpage: undefined, logFile: undefined, configFile: undefined, silent: false, fromSetup: false, keepFiles: false, version: false, help: false };
+  const args: ParsedArgs = { command: undefined, reader: undefined, full: false, json: false, photo: true, mock: false, debug: false, port: undefined, origins: [], authOrigins: [], token: undefined, testpage: undefined, logFile: undefined, configFile: undefined, silent: false, fromSetup: false, keepFiles: false, dir: undefined, force: false, version: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     switch (arg) {
@@ -189,11 +201,16 @@ function parseArgs(argv: readonly string[]): ParsedArgs | string {
       case "--keep-files":
         args.keepFiles = true;
         break;
+      case "--force":
+        args.force = true;
+        break;
       case "--log-file":
-      case "--config": {
+      case "--config":
+      case "--dir": {
         const value = argv[++i];
         if (value === undefined || value.startsWith("--")) return `${arg} verwacht een pad`;
         if (arg === "--log-file") args.logFile = value;
+        else if (arg === "--dir") args.dir = value;
         else args.configFile = value;
         break;
       }
@@ -418,6 +435,16 @@ async function testCommand(args: ParsedArgs, deps: CliDeps, env: Record<string, 
   }
 }
 
+function skillCommand(args: ParsedArgs, deps: CliDeps): CliResult {
+  try {
+    const projectDir = resolve(args.dir ?? deps.cwd?.() ?? process.cwd());
+    const result = installSkill({ projectDir, force: args.force, ...(deps.skillTemplate ? { template: deps.skillTemplate } : {}) });
+    return { code: 0, stdout: describeSkillResult(result), stderr: "" };
+  } catch (error) {
+    return errorResult(error);
+  }
+}
+
 export async function runCli(
   argv: readonly string[],
   deps: CliDeps = defaultDeps,
@@ -438,6 +465,7 @@ export async function runCli(
   if (args.command === "install") return installCommand(args, deps, false);
   if (args.command === "uninstall") return uninstallCommand(args, deps);
   if (args.command === "test") return testCommand(args, deps, env);
+  if (args.command === "skill") return skillCommand(args, deps);
 
   if (args.command === "diag") {
     const create = deps.createBackend ?? defaultDeps.createBackend!;

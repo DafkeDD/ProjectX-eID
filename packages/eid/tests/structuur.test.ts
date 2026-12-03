@@ -85,8 +85,8 @@ describe("pakketstructuur", () => {
     }
   });
 
-  it("publiceert alleen dist, openbaar, met de repo ProjectX-eID", () => {
-    expect(pkg.files).toEqual(["dist"]);
+  it("publiceert alleen dist, de Claude-skill en de postinstall, openbaar, met de repo ProjectX-eID", () => {
+    expect(pkg.files).toEqual(["dist", "skill", "scripts/postinstall.mjs"]);
     expect(pkg.publishConfig?.access).toBe("public");
     expect(pkg.repository.url).toContain("DafkeDD/ProjectX-eID");
     expect(pkg.repository.directory).toBe("packages/eid");

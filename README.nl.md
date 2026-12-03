@@ -95,6 +95,9 @@ met toegelaten websites.
 2. Kopieer `components/` en `lib/` (of alleen wat je nodig hebt) en zet `<EidSection />` op een pagina.
 3. Laat je website toe in de bridge: `npx dafke-eid serve --origin https://jouw-site.be`.
    Eindgebruikers installeren het programma `dafke-eid` (zie de docs van `@dafkedd/eid`).
+4. Claude Code: `npm install` zet een skill in `.claude/skills/dafkedd-eid/` die Claude het hele
+   pakket uitlegt. Niet gebeurd (pnpm, bun, `--ignore-scripts`)? Doe `npx dafke-eid skill`.
+   Zie [packages/eid/docs/claude-skill.md](packages/eid/docs/claude-skill.md).
 
 Aanmelden met PIN en het token op de server controleren kan ook: zie `packages/eid/docs/aan-de-slag.md`.
 
