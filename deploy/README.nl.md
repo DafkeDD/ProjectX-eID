@@ -36,16 +36,16 @@ nslookup qa.dafkedd.be
 
 ### 2. De server klaarzetten
 
-Log in als root en voer het script uit. Het installeert Docker, maakt de gebruiker `deploy`, zet Caddy
+Log in (bij OVH als `debian`, root mag meestal niet rechtstreeks) en voer het script uit met `sudo`. Het installeert Docker, maakt de gebruiker `deploy`, zet Caddy
 op en toont op het einde de waarden voor GitHub. Je mag het later opnieuw uitvoeren.
 
 ```bash
-ssh -p 22822 root@51.75.77.10
+ssh -p 22822 debian@51.75.77.10
 ```
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DafkeDD/ProjectX-eID/developer/deploy/setup-server.sh -o setup-server.sh
-bash setup-server.sh --host 51.75.77.10 --ssh-port 22822 --qa qa.dafkedd.be --acc acc.dafkedd.be --prod prod.dafkedd.be --email jij@dafkedd.be
+sudo bash setup-server.sh --host 51.75.77.10 --ssh-port 22822 --qa qa.dafkedd.be --acc acc.dafkedd.be --prod prod.dafkedd.be --email jij@dafkedd.be
 ```
 
 Het e-mailadres gebruikt Let's Encrypt alleen om te waarschuwen als een certificaat dreigt te vervallen.

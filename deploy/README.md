@@ -36,16 +36,16 @@ nslookup qa.dafkedd.be
 
 ### 2. Prepare the server
 
-Log in as root and run the script. It installs Docker, creates the user `deploy`, sets up Caddy and
+Log in (on OVH as `debian`; root usually may not log in directly) and run the script with `sudo`. It installs Docker, creates the user `deploy`, sets up Caddy and
 prints the values for GitHub at the end. You can run it again later.
 
 ```bash
-ssh -p 22822 root@51.75.77.10
+ssh -p 22822 debian@51.75.77.10
 ```
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DafkeDD/ProjectX-eID/developer/deploy/setup-server.sh -o setup-server.sh
-bash setup-server.sh --host 51.75.77.10 --ssh-port 22822 --qa qa.dafkedd.be --acc acc.dafkedd.be --prod prod.dafkedd.be --email jij@dafkedd.be
+sudo bash setup-server.sh --host 51.75.77.10 --ssh-port 22822 --qa qa.dafkedd.be --acc acc.dafkedd.be --prod prod.dafkedd.be --email jij@dafkedd.be
 ```
 
 Let's Encrypt only uses the email address to warn you when a certificate is about to expire.

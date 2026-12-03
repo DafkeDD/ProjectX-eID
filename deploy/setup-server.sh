@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ProjectX: Debian-server eenmalig klaarzetten voor QA, ACC en productie (Docker + Caddy).
-# Uitvoeren als root. Mag je opnieuw uitvoeren: bestaande sleutels en uitgerolde versies blijven staan.
+# Uitvoeren als root (of met sudo). Mag je opnieuw uitvoeren: bestaande sleutels en uitgerolde versies blijven staan.
 #
-#   bash setup-server.sh --host 51.75.77.10 --ssh-port 22822 \
+#   sudo bash setup-server.sh --host 51.75.77.10 --ssh-port 22822 \
 #     --qa qa.dafkedd.be --acc acc.dafkedd.be --prod prod.dafkedd.be [--email jij@voorbeeld.be]
 #
 # Wat het doet:
@@ -25,7 +25,7 @@ while [ $# -gt 0 ]; do
     *) echo "Onbekende optie: $1" >&2; exit 2 ;;
   esac
 done
-[ "$(id -u)" = 0 ] || { echo "Voer dit uit als root." >&2; exit 1; }
+[ "$(id -u)" = 0 ] || { echo "Voer dit uit als root of met sudo." >&2; exit 1; }
 [ -n "$HOST" ] && [ -n "$QA" ] && [ -n "$ACC" ] && [ -n "$PROD" ] || {
   echo "Gebruik: bash setup-server.sh --host <ip> --ssh-port <poort> --qa <domein> --acc <domein> --prod <domein> [--email <adres>]" >&2
   exit 2
