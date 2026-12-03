@@ -3,7 +3,7 @@
 [English](README.md) · **Nederlands**
 
 Een kleine Next.js-app die een Belgische eID inleest, in de browser én via de opdrachtregel.
-Gebouwd op [`@dafkedd/eid`](https://github.com/DafkeDD/DafkeDD_EID).
+Gebouwd op [`@dafkedd/eid`](packages/eid), dat ook in deze repo staat.
 
 ## Hoe het werkt
 
@@ -48,9 +48,9 @@ of start `npm run eid:bridge:mock` voor een virtuele lezer via de echte bridge.
 | `installer/eid-installer.json` | Websites die in de setup worden ingebakken |
 | `scripts/build-exe.mjs` | Bouwt het eID-programma (`npm run build:exe`) |
 | `scripts/build-installer.mjs` | Bouwt de Windows-setup (`npm run build:installer`) |
-| `installer/dafke-eid.iss` | Inno Setup-script (overgenomen uit DafkeDD_EID) |
+| `installer/dafke-eid.iss` | Inno Setup-script voor het eID-programma |
 | `tests/` | Vitest-tests met de virtuele kaart |
-| `vendor/` | Het pakket `@dafkedd/eid` als `.tgz`, tot het gepubliceerd is |
+| `packages/eid/` | Het pakket `@dafkedd/eid`: broncode, tests en docs (npm-workspace) |
 
 ## Installer voor eindgebruikers (Windows)
 
@@ -77,7 +77,7 @@ Resultaat: `public/downloads/projectx-eid-setup.exe` (+ `.sha256`). De app toont
 `NEXT_PUBLIC_EID_SETUP_URL`).
 
 IT kan de setup stil uitrollen: `projectx-eid-setup.exe /VERYSILENT /SUPPRESSMSGBOXES`
-(zie `docs/uitrollen.md` in DafkeDD_EID voor Intune en extra parameters).
+(zie `packages/eid/docs/uitrollen.md` voor Intune en extra parameters).
 
 **Geen token in de setup.** Alles wat in een programma zit dat mensen downloaden, kan eruit gehaald
 worden, dus een ingebakken token is niet geheim. `build:installer` weigert daarom een `token` in
@@ -90,13 +90,13 @@ met toegelaten websites.
 
 ## In een andere repo gebruiken
 
-1. Kopieer `vendor/dafkedd-eid-*.tgz` en installeer het: `npm install ./vendor/dafkedd-eid-0.2.0.tgz`.
-   Zodra het pakket gepubliceerd is, wordt dat gewoon `npm install @dafkedd/eid`.
+1. Installeer het pakket: `npm install @dafkedd/eid` (npmjs.com). Liever van GitHub Packages: zet
+   `@dafkedd:registry=https://npm.pkg.github.com` in `.npmrc`.
 2. Kopieer `components/` en `lib/` (of alleen wat je nodig hebt) en zet `<EidSection />` op een pagina.
 3. Laat je website toe in de bridge: `npx dafke-eid serve --origin https://jouw-site.be`.
    Eindgebruikers installeren het programma `dafke-eid` (zie de docs van `@dafkedd/eid`).
 
-Aanmelden met PIN en het token op de server controleren kan ook: zie `docs/aan-de-slag.md` in DafkeDD_EID.
+Aanmelden met PIN en het token op de server controleren kan ook: zie `packages/eid/docs/aan-de-slag.md`.
 
 ## Instellingen
 
@@ -134,6 +134,15 @@ npm run version:patch   # of version:minor / version:major, op developer
 
 Commit, PR `developer → main`, daarna PR `main → release`. Na de merge loopt de straat. Bestaat de tag
 al, dan wordt er geen release gemaakt.
+
+Het pakket `@dafkedd/eid` heeft een eigen versie (`packages/eid/package.json`). De stap Release
+publiceert het naar **npmjs.com** en **GitHub Packages** als die versie daar nog niet staat; verhogen
+met `npm version patch -w @dafkedd/eid`.
+
+**npmjs.com (eenmalig instellen).** Maak op npmjs.com de gratis organisatie **dafkedd**, maak een token
+via **Access Tokens → Generate New Token → Granular** (pakketscope `@dafkedd`, Read and write) en zet het
+in deze repo onder **Settings → Secrets and variables → Actions** als `NPM_TOKEN`. Zonder dat secret
+slaat de straat npmjs.com over met een waarschuwing. GitHub Packages heeft niets extra nodig.
 
 **Knoppen om goed te keuren (eenmalig instellen).** Ga naar **Settings → Environments** en open `acc`
 en `production` (ze verschijnen na de eerste run, of maak ze met **New environment**). Vink
