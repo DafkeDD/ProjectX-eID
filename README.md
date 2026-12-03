@@ -3,7 +3,7 @@
 **English** · [Nederlands](README.nl.md)
 
 A small Next.js app that reads a Belgian eID card, in the browser and from the command line.
-Built on [`@dafkedd/eid`](https://github.com/DafkeDD/DafkeDD_EID).
+Built on [`@dafkedd/eid`](packages/eid), which lives in this repo too.
 
 ## How it works
 
@@ -46,9 +46,11 @@ or run `npm run eid:bridge:mock` for a virtual reader through the real bridge.
 | `lib/eid-client.ts` | Picks the real bridge or the virtual card (`?mock=1`) |
 | `lib/eid-view.ts` | Turns card data into what the page shows, with masking |
 | `installer/eid-installer.json` | Websites baked into the setup |
+| `scripts/build-exe.mjs` | Builds the eID program (`npm run build:exe`) |
 | `scripts/build-installer.mjs` | Builds the Windows setup (`npm run build:installer`) |
+| `installer/dafke-eid.iss` | Inno Setup script for the eID program |
 | `tests/` | Vitest tests with the virtual card |
-| `vendor/` | The `@dafkedd/eid` package as a `.tgz`, until it is published |
+| `packages/eid/` | The `@dafkedd/eid` package: source, tests and docs (npm workspace) |
 
 ## Installer for end users (Windows)
 
@@ -56,22 +58,26 @@ End users need the eID program. One command builds a setup with ProjectX's websi
 double-clicking is enough, no admin rights needed, and the program then starts automatically when
 the user signs in to Windows.
 
-1. Put ProjectX's production address in `installer/eid-installer.json` (`origins`, and
+1. ProjectX's websites (local, QA, ACC, production) are in `installer/eid-installer.json` (`origins`, and
    `authOrigins` if you use PIN login).
-2. Once: `winget install JRSoftware.InnoSetup`, and `npm install` in your DafkeDD_EID repo.
+2. Once: `winget install JRSoftware.InnoSetup`.
 3. Build (on Windows, Node 22 or 24):
 
    ```powershell
-   $env:DAFKE_EID_REPO = "C:\path\to\DafkeDD_EID"
    npm run build:installer
    ```
 
+Everything is in this repo: the program is built from the bundled `@dafkedd/eid` package
+(`npm run build:exe`, works on any platform) and the setup from `installer/dafke-eid.iss`.
+You usually don't need to build the setup yourself: CI builds and tests it on Windows for every PR,
+and every GitHub release contains `projectx-eid-setup-<version>.exe`.
+
 Result: `public/downloads/projectx-eid-setup.exe` (+ `.sha256`). The app automatically shows an
 "eID-programma installeren" button when the program is not running, pointing to this file (other
-address: `NEXT_PUBLIC_EID_SETUP_URL`). `npm run build:installer -- --dry-run` shows the steps without building.
+address: `NEXT_PUBLIC_EID_SETUP_URL`).
 
 IT can deploy the setup silently: `projectx-eid-setup.exe /VERYSILENT /SUPPRESSMSGBOXES`
-(see `docs/uitrollen.md` in DafkeDD_EID, in Dutch, for Intune and extra parameters).
+(see `packages/eid/docs/uitrollen.md`, in Dutch, for Intune and extra parameters).
 
 **No token in the setup.** Anything inside a program people download can be extracted, so a baked-in
 token is not secret. `build:installer` therefore refuses a `token` in `eid-installer.json`. If you do
@@ -83,13 +89,16 @@ A code signing certificate is recommended for end users.
 
 ## Using it in another repo
 
-1. Copy `vendor/dafkedd-eid-*.tgz` and install it: `npm install ./vendor/dafkedd-eid-0.2.0.tgz`.
-   Once the package is published, this becomes `npm install @dafkedd/eid`.
+1. Install the package: `npm install @dafkedd/eid` (npmjs.com). From GitHub Packages instead: put
+   `@dafkedd:registry=https://npm.pkg.github.com` in `.npmrc`.
 2. Copy `components/` and `lib/` (or just what you need) and put `<EidSection />` on a page.
 3. Allow your website in the bridge: `npx dafke-eid serve --origin https://your-site.be`.
    End users install the `dafke-eid` program (see the `@dafkedd/eid` docs).
+4. Claude Code: `npm install` puts a skill in `.claude/skills/dafkedd-eid/` that explains the whole
+   package to Claude. Not there (pnpm, bun, `--ignore-scripts`)? Run `npx dafke-eid skill`.
+   See [packages/eid/README.md](packages/eid/README.md#claude-code-skill).
 
-PIN login and server-side token validation are also possible: see `docs/aan-de-slag.md` in DafkeDD_EID (in Dutch).
+PIN login and server-side token validation are also possible: see `packages/eid/docs/aan-de-slag.md` (in Dutch).
 
 ## Settings
 
@@ -114,10 +123,14 @@ like in Azure DevOps:
 
 | Step | Environment | What |
 | --- | --- | --- |
-| CI | — | Typecheck, tests and build on Linux and Windows |
-| QA | `qa` | Build for QA (deployment still to be filled in) |
-| ACC | `acc` | Build for acceptance (deployment still to be filled in) |
-| Release | `production` | Tag `v<version>` + GitHub release with zip and sha256 |
+| CI | — | Typecheck, tests and build on Linux and Windows; build and test the Windows setup; build the Docker image |
+| Image | — | Docker image (with the Windows setup inside) to `ghcr.io` |
+| QA | `qa` | Deploy that image to https://qa.dafkedd.be |
+| ACC | `acc` | Deploy the same image to https://acc.dafkedd.be |
+| Release | `production` | Same image to https://prod.dafkedd.be, then tag `v<version>` + GitHub release with the Windows setup, zip and sha256 |
+
+Deployment goes over SSH to our own Debian server with Docker and Caddy. Setup and secrets:
+[deploy/README.md](deploy/README.md).
 
 Making a release:
 
@@ -127,6 +140,15 @@ npm run version:patch   # or version:minor / version:major, on developer
 
 Commit, PR `developer → main`, then PR `main → release`. After the merge the pipeline runs. If the tag
 already exists, no release is made.
+
+The package `@dafkedd/eid` has its own version (`packages/eid/package.json`). The Release step
+publishes it to **npmjs.com** and **GitHub Packages** when that version is not there yet; bump it with
+`npm version patch -w @dafkedd/eid`.
+
+**npmjs.com (set up once).** Create the free organisation **dafkedd** on npmjs.com, make a token under
+**Access Tokens → Generate New Token → Granular** (package scope `@dafkedd`, Read and write) and add it in
+this repo under **Settings → Secrets and variables → Actions** as `NPM_TOKEN`. Without that secret the
+pipeline skips npmjs.com with a warning. GitHub Packages needs nothing extra.
 
 **Approval buttons (set up once).** Go to **Settings → Environments** and open `acc` and `production`
 (they appear after the first run, or create them with **New environment**). Tick **Required reviewers**,

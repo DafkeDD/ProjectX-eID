@@ -8,3 +8,4 @@ coverage/
 build/
 public/downloads/*.exe
 public/downloads/*.sha256
+dist/

@@ -1,0 +1,78 @@
+name: Uitrollen naar de server
+description: Zet een image op de eigen server via SSH (zie deploy/README.nl.md). Slaat over met een waarschuwing als DEPLOY_HOST niet ingesteld is.
+
+inputs:
+  environment:
+    description: qa, acc of production
+    required: true
+  image:
+    description: Volledige image-naam, bv. ghcr.io/dafkedd/projectx-eid@sha256:…
+    required: true
+  url:
+    description: Adres om na het uitrollen te controleren (vars.DEPLOY_URL)
+    required: false
+  host:
+    required: false
+  port:
+    required: false
+  user:
+    required: false
+  ssh-key:
+    required: false
+  known-hosts:
+    required: false
+  registry-token:
+    description: Token waarmee de server het image van ghcr.io haalt (github.token, alleen tijdens deze job geldig)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Uitrollen
+      shell: bash
+      env:
+        ENVIRONMENT: ${{ inputs.environment }}
+        IMAGE: ${{ inputs.image }}
+        DEPLOY_HOST: ${{ inputs.host }}
+        DEPLOY_PORT: ${{ inputs.port }}
+        DEPLOY_USER: ${{ inputs.user }}
+        DEPLOY_SSH_KEY: ${{ inputs.ssh-key }}
+        DEPLOY_KNOWN_HOSTS: ${{ inputs.known-hosts }}
+        REGISTRY_TOKEN: ${{ inputs.registry-token }}
+      run: |
+        if [ -z "$DEPLOY_HOST" ]; then
+          echo "::warning::Geen DEPLOY_HOST: $ENVIRONMENT niet uitgerold (zie deploy/README.nl.md)."
+          exit 0
+        fi
+        if [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
+          echo "::error::DEPLOY_SSH_KEY en DEPLOY_KNOWN_HOSTS zijn nodig om naar $DEPLOY_HOST uit te rollen."
+          exit 1
+        fi
+        dir="$RUNNER_TEMP/ssh"
+        install -d -m 700 "$dir"
+        printf '%s\n' "$DEPLOY_SSH_KEY" > "$dir/key"
+        printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$dir/known_hosts"
+        chmod 600 "$dir/key" "$dir/known_hosts"
+        # De server staat voor deze sleutel alleen "deploy <omgeving> <image>" toe; het token gaat via stdin.
+        printf '%s' "$REGISTRY_TOKEN" | ssh -i "$dir/key" -p "${DEPLOY_PORT:-22}" \
+          -o UserKnownHostsFile="$dir/known_hosts" -o StrictHostKeyChecking=yes -o BatchMode=yes \
+          -o ConnectTimeout=20 -o ServerAliveInterval=15 \
+          "${DEPLOY_USER:-deploy}@$DEPLOY_HOST" "deploy $ENVIRONMENT $IMAGE"
+        rm -rf "$dir"
+
+    - name: Controleren
+      if: inputs.url != '' && inputs.host != ''
+      shell: bash
+      env:
+        URL: ${{ inputs.url }}
+      run: |
+        for i in $(seq 1 20); do
+          if curl -fsS -o /dev/null --max-time 10 "$URL"; then
+            echo "OK: $URL"
+            echo "### ${{ inputs.environment }}: $URL" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          sleep 6
+        done
+        echo "::error::$URL antwoordt niet na het uitrollen."
+        exit 1

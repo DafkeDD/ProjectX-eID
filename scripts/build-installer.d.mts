@@ -4,13 +4,8 @@ export interface InstallerConfig {
   testpage: boolean;
   setupName: string;
 }
-export interface InstallerStep {
-  command: string;
-  args: string[];
-  cwd: string;
-}
 export function readInstallerConfig(raw: unknown): InstallerConfig;
-export function installerSteps(
+export function setupCommand(
   config: InstallerConfig,
-  paths: { eidRepo: string; outDir: string; workDir: string; iscc?: string; node?: string },
-): { version: string; exe: string; setup: string; steps: InstallerStep[] };
+  options: { version: string; exe: string; outDir: string; iscc?: string; script?: string },
+): { command: string; args: string[]; setup: string };
