@@ -50,5 +50,9 @@
     "tsup": {
       "esbuild": "$esbuild"
     }
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "koffi": true
   }
 }
