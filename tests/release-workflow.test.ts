@@ -20,6 +20,12 @@ describe("release-workflow", () => {
     expect(release).toContain("name: windows-setup");
     expect(release).toMatch(/gh release create[^\n]*projectx-eid-setup-\$v\.exe/);
   });
+  it("wacht niet met Start-Process -Wait op de setup (de bridge blijft draaien) en heeft tijdslimieten", () => {
+    const code = ci.split("\n").filter((line) => !line.trim().startsWith("#"));
+    expect(code.filter((line) => /Start-Process.*-Wait\b/.test(line))).toEqual([]);
+    expect(ci).toContain("WaitForExit(");
+    expect(ci.match(/timeout-minutes:/g)?.length).toBeGreaterThanOrEqual(3);
+  });
   it("maakt geen release als de tag al bestaat", () => {
     expect(release).toContain("steps.version.outputs.exists == 'false'");
   });
