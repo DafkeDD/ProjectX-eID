@@ -6,8 +6,8 @@ name: Release
 #   3. qa          dat image uitrollen naar QA            (environment "qa")
 #   4. acc         hetzelfde image naar acceptatie        (environment "acc")
 #   5. release     hetzelfde image naar productie, tag v<versie> + GitHub-release met de Windows-setup
-#                  (environment "production"), en @dafkedd/eid naar npmjs.com en GitHub Packages als
-#                  die versie daar nog niet staat
+#                  (environment "production"), en @dafkedd/eid naar npmjs.com en GitHub Packages
+#                  als die versie daar nog niet staat
 # Uitrollen gaat via SSH naar de eigen server (deploy/README.nl.md). Zonder secret DEPLOY_HOST wordt er
 # niet uitgerold, alleen gewaarschuwd.
 # Met "Required reviewers" op een environment wacht die stap op een knop "Approve" in het tabblad Actions.
@@ -124,7 +124,7 @@ jobs:
       url: ${{ vars.DEPLOY_URL }}
     permissions:
       contents: write
-      packages: write # GitHub Packages publiceren (en het image lezen)
+      packages: write # image lezen + @dafkedd/eid naar GitHub Packages
       id-token: write # npm provenance
     steps:
       - uses: actions/checkout@v4
