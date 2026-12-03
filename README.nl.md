@@ -24,6 +24,9 @@ npm run dev             # in een tweede terminal: http://localhost:3000
 Geen kaartlezer bij de hand? Open http://localhost:3000/?mock=1 (virtuele kaart, geen bridge nodig),
 of start `npm run eid:bridge:mock` voor een virtuele lezer via de echte bridge.
 
+De install-scripts van `esbuild` en `koffi` staan in `allowScripts` in `package.json`, dus nieuwere npm-
+versies blokkeren ze niet meer. Eerder al geïnstalleerd met de waarschuwing? Doe één keer `npm rebuild esbuild koffi`.
+
 ## Lezen via de opdrachtregel
 
 | Commando | Wat |
@@ -105,6 +108,9 @@ met toegelaten websites.
 4. Claude Code: `npm install` zet een skill in `.claude/skills/dafkedd-eid/` die Claude het hele
    pakket uitlegt. Niet gebeurd (pnpm, bun, `--ignore-scripts`)? Doe `npx dafke-eid skill`.
    Zie [packages/eid/docs/claude-skill.md](packages/eid/docs/claude-skill.md).
+   Zegt npm dat install-scripts geblokkeerd zijn (`allowScripts`)? Doe
+   `npm install-scripts approve @dafkedd/eid koffi --no-allow-scripts-pin` en daarna
+   `npm rebuild @dafkedd/eid koffi`. Zie [npm blokkeert install-scripts](packages/eid/docs/claude-skill.md#npm-blokkeert-install-scripts-allowscripts).
 
 Aanmelden met PIN en het token op de server controleren kan ook: zie `packages/eid/docs/aan-de-slag.md`.
 
