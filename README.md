@@ -24,6 +24,9 @@ npm run dev             # in a second terminal: http://localhost:3000
 No card reader at hand? Open http://localhost:3000/?mock=1 (virtual card, no bridge needed),
 or run `npm run eid:bridge:mock` for a virtual reader through the real bridge.
 
+The install scripts of `esbuild` and `koffi` are allowed in `allowScripts` in `package.json`, so newer npm
+versions no longer block them. Upgraded npm after an earlier install? Run `npm rebuild esbuild koffi` once.
+
 ## Reading from the command line
 
 | Command | What |
@@ -104,6 +107,9 @@ A code signing certificate is recommended for end users.
 4. Claude Code: `npm install` puts a skill in `.claude/skills/dafkedd-eid/` that explains the whole
    package to Claude. Not there (pnpm, bun, `--ignore-scripts`)? Run `npx dafke-eid skill`.
    See [packages/eid/README.md](packages/eid/README.md#claude-code-skill).
+   Does npm say install scripts were blocked (`allowScripts`)? Run
+   `npm install-scripts approve @dafkedd/eid koffi --no-allow-scripts-pin`, then
+   `npm rebuild @dafkedd/eid koffi`. See [npm `allowScripts`](packages/eid/README.md#npm-allowscripts).
 
 PIN login and server-side token validation are also possible: see `packages/eid/docs/aan-de-slag.md` (in Dutch).
 
