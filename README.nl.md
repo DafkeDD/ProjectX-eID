@@ -45,6 +45,8 @@ of start `npm run eid:bridge:mock` voor een virtuele lezer via de echte bridge.
 | `components/eid-reader.tsx` | Status en kaartgegevens (`useEid()`) |
 | `lib/eid-client.ts` | Kiest echte bridge of virtuele kaart (`?mock=1`) |
 | `lib/eid-view.ts` | Zet kaartgegevens om naar wat de pagina toont, met afscherming |
+| `app/download/page.tsx` | Downloadpagina voor de Windows-setup (`/download`) |
+| `lib/releasenotes.ts` | Releasenotes per versie, in het Nederlands en het Frans |
 | `installer/eid-installer.json` | Websites die in de setup worden ingebakken |
 | `scripts/build-exe.mjs` | Bouwt het eID-programma (`npm run build:exe`) |
 | `scripts/build-installer.mjs` | Bouwt de Windows-setup (`npm run build:installer`) |
@@ -75,6 +77,11 @@ elke release op GitHub bevat `projectx-eid-setup-<versie>.exe`.
 Resultaat: `public/downloads/projectx-eid-setup.exe` (+ `.sha256`). De app toont automatisch de knop
 "eID-programma installeren" als het programma niet draait, en die wijst naar dit bestand (ander adres:
 `NEXT_PUBLIC_EID_SETUP_URL`).
+
+**Downloadpagina.** Op `/download` (bv. https://prod.dafkedd.be/download) staat de setup met versie,
+grootte, SHA-256 en de releasenotes, met een taalwissel NL/FR (ook via `?lang=fr`). Versie en setup
+komen uit hetzelfde image, dus QA, ACC en productie tonen elk hun eigen versie. De releasenotes staan
+in `lib/releasenotes.ts`; een test faalt als de versie uit `package.json` er niet in beide talen in staat.
 
 IT kan de setup stil uitrollen: `projectx-eid-setup.exe /VERYSILENT /SUPPRESSMSGBOXES`
 (zie `packages/eid/docs/uitrollen.md` voor Intune en extra parameters).
@@ -138,6 +145,8 @@ Een release maken:
 ```bash
 npm run version:patch   # of version:minor / version:major, op developer
 ```
+
+Vul daarna de releasenotes voor de nieuwe versie aan in `lib/releasenotes.ts` (Nederlands en Frans).
 
 Commit, PR `developer → main`, daarna PR `main → release`. Na de merge loopt de straat. Bestaat de tag
 al, dan wordt er geen release gemaakt.
