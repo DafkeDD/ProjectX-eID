@@ -58,7 +58,7 @@ Eindgebruikers hebben het eID-programma nodig. Met één commando bouw je een se
 van ProjectX al ingebakken zitten: dubbelklikken volstaat, zonder beheerdersrechten, en het programma
 start daarna automatisch bij het aanmelden in Windows.
 
-1. Zet het adres van ProjectX in productie in `installer/eid-installer.json` (`origins`, en
+1. De websites van ProjectX (lokaal, QA, ACC, productie) staan in `installer/eid-installer.json` (`origins`, en
    `authOrigins` als je aanmelden met PIN gebruikt).
 2. Eenmalig: `winget install JRSoftware.InnoSetup`.
 3. Bouwen (op Windows, Node 22 of 24):
@@ -121,10 +121,14 @@ draaien alleen de tests (`ci.yml`). Alleen een push naar `release` start de rele
 
 | Stap | Environment | Wat |
 | --- | --- | --- |
-| CI | — | Typecheck, tests en build op Linux en Windows; Windows-setup bouwen en testen |
-| QA | `qa` | Build voor QA (uitrollen nog in te vullen) |
-| ACC | `acc` | Build voor acceptatie (uitrollen nog in te vullen) |
-| Release | `production` | Tag `v<versie>` + GitHub-release met de Windows-setup, zip en sha256 |
+| CI | — | Typecheck, tests en build op Linux en Windows; Windows-setup bouwen en testen; Docker-image bouwen |
+| Image | — | Docker-image (met de Windows-setup erin) naar `ghcr.io` |
+| QA | `qa` | Dat image uitrollen naar https://qa.dafkedd.be |
+| ACC | `acc` | Hetzelfde image naar https://acc.dafkedd.be |
+| Release | `production` | Hetzelfde image naar https://prod.dafkedd.be, dan tag `v<versie>` + GitHub-release met de Windows-setup, zip en sha256 |
+
+Uitrollen gaat via SSH naar onze eigen Debian-server met Docker en Caddy. Instellen en secrets:
+[deploy/README.nl.md](deploy/README.nl.md).
 
 Een release maken:
 
