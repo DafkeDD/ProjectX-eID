@@ -50,6 +50,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run build:eid
       - name: Inno Setup klaarzetten
         shell: pwsh
         run: |
