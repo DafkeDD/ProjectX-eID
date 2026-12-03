@@ -45,6 +45,8 @@ or run `npm run eid:bridge:mock` for a virtual reader through the real bridge.
 | `components/eid-reader.tsx` | Status and card data (`useEid()`) |
 | `lib/eid-client.ts` | Picks the real bridge or the virtual card (`?mock=1`) |
 | `lib/eid-view.ts` | Turns card data into what the page shows, with masking |
+| `app/download/page.tsx` | Download page for the Windows setup (`/download`) |
+| `lib/releasenotes.ts` | Release notes per version, in Dutch and French |
 | `installer/eid-installer.json` | Websites baked into the setup |
 | `scripts/build-exe.mjs` | Builds the eID program (`npm run build:exe`) |
 | `scripts/build-installer.mjs` | Builds the Windows setup (`npm run build:installer`) |
@@ -75,6 +77,11 @@ and every GitHub release contains `projectx-eid-setup-<version>.exe`.
 Result: `public/downloads/projectx-eid-setup.exe` (+ `.sha256`). The app automatically shows an
 "eID-programma installeren" button when the program is not running, pointing to this file (other
 address: `NEXT_PUBLIC_EID_SETUP_URL`).
+
+**Download page.** `/download` (e.g. https://prod.dafkedd.be/download) offers the setup with version,
+size, SHA-256 and release notes, with an NL/FR language switch (also via `?lang=fr`). Version and setup
+come from the same image, so QA, ACC and production each show their own version. Release notes live in
+`lib/releasenotes.ts`; a test fails if the version in `package.json` is missing there in either language.
 
 IT can deploy the setup silently: `projectx-eid-setup.exe /VERYSILENT /SUPPRESSMSGBOXES`
 (see `packages/eid/docs/uitrollen.md`, in Dutch, for Intune and extra parameters).
@@ -129,7 +136,7 @@ like in Azure DevOps:
 | ACC | `acc` | Deploy the same image to https://acc.dafkedd.be |
 | Release | `production` | Same image to https://prod.dafkedd.be, then tag `v<version>` + GitHub release with the Windows setup, zip and sha256 |
 
-Deployment goes over SSH to our own Debian server with Docker and Caddy. Setup and secrets:
+Our own Debian server with Docker and Caddy fetches each new version itself (no inbound SSH needed). Setup:
 [deploy/README.md](deploy/README.md).
 
 Making a release:
@@ -137,6 +144,8 @@ Making a release:
 ```bash
 npm run version:patch   # or version:minor / version:major, on developer
 ```
+
+Then add the release notes for the new version to `lib/releasenotes.ts` (Dutch and French).
 
 Commit, PR `developer → main`, then PR `main → release`. After the merge the pipeline runs. If the tag
 already exists, no release is made.

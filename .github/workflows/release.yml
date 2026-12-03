@@ -8,8 +8,8 @@ name: Release
 #   5. release     hetzelfde image naar productie, tag v<versie> + GitHub-release met de Windows-setup
 #                  (environment "production"), en @dafkedd/eid naar npmjs.com en GitHub Packages
 #                  als die versie daar nog niet staat
-# Uitrollen gaat via SSH naar de eigen server (deploy/README.nl.md). Zonder secret DEPLOY_HOST wordt er
-# niet uitgerold, alleen gewaarschuwd.
+# Uitrollen: de eigen server haalt het image zelf op (deploy/README.nl.md); GitHub hoeft niet bij de
+# server te kunnen. Zonder variabele DEPLOY_URL op een environment wordt er niet uitgerold, alleen gewaarschuwd.
 # Met "Required reviewers" op een environment wacht die stap op een knop "Approve" in het tabblad Actions.
 # Bestaat tag v<versie> al, dan wordt er geen release gemaakt: verhoog eerst de versie (npm run version:patch).
 
@@ -75,7 +75,7 @@ jobs:
       url: ${{ vars.DEPLOY_URL }}
     permissions:
       contents: read
-      packages: read
+      deployments: write
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/deploy
@@ -83,12 +83,7 @@ jobs:
           environment: qa
           image: ${{ needs.image.outputs.image }}
           url: ${{ vars.DEPLOY_URL }}
-          host: ${{ secrets.DEPLOY_HOST }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          user: ${{ secrets.DEPLOY_USER }}
-          ssh-key: ${{ secrets.DEPLOY_SSH_KEY }}
-          known-hosts: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          registry-token: ${{ github.token }}
+          token: ${{ github.token }}
 
   acc:
     name: ACC
@@ -100,7 +95,7 @@ jobs:
       url: ${{ vars.DEPLOY_URL }}
     permissions:
       contents: read
-      packages: read
+      deployments: write
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/deploy
@@ -108,12 +103,7 @@ jobs:
           environment: acc
           image: ${{ needs.image.outputs.image }}
           url: ${{ vars.DEPLOY_URL }}
-          host: ${{ secrets.DEPLOY_HOST }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          user: ${{ secrets.DEPLOY_USER }}
-          ssh-key: ${{ secrets.DEPLOY_SSH_KEY }}
-          known-hosts: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          registry-token: ${{ github.token }}
+          token: ${{ github.token }}
 
   release:
     name: Release
@@ -124,8 +114,9 @@ jobs:
       url: ${{ vars.DEPLOY_URL }}
     permissions:
       contents: write
-      packages: write # image lezen + @dafkedd/eid naar GitHub Packages
+      packages: write # @dafkedd/eid naar GitHub Packages
       id-token: write # npm provenance
+      deployments: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -136,12 +127,7 @@ jobs:
           environment: production
           image: ${{ needs.image.outputs.image }}
           url: ${{ vars.DEPLOY_URL }}
-          host: ${{ secrets.DEPLOY_HOST }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          user: ${{ secrets.DEPLOY_USER }}
-          ssh-key: ${{ secrets.DEPLOY_SSH_KEY }}
-          known-hosts: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          registry-token: ${{ github.token }}
+          token: ${{ github.token }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
