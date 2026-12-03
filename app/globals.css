@@ -96,3 +96,29 @@ a.button {
   color: var(--panel);
   text-decoration: none;
 }
+
+/* Downloadpagina (/download) */
+.dl-page { display: flex; flex-direction: column; gap: 0; }
+.dl-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+.dl-brand { font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; font-size: 0.85rem; color: var(--fg); text-decoration: none; }
+.dl-lang { display: inline-flex; padding: 3px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); }
+.dl-lang button { padding: 4px 12px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 0.8rem; font-weight: 600; }
+.dl-lang button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.dl-card { max-width: 440px; width: 100%; margin: 24px auto 0; padding: 32px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.dl-card h1 { margin-top: 8px; }
+.dl-card p { margin: 0; }
+.dl-version { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0 12px !important; }
+.dl-version code { font-weight: 700; font-size: 1rem; }
+.dl-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+a.button.dl-button { display: block; width: 100%; padding: 12px 16px; border-radius: 10px; font-weight: 600; font-size: 1.05rem; margin-bottom: 6px; }
+a.button.dl-button:hover { filter: brightness(1.08); }
+.dl-meta { width: 100%; margin-top: 14px; text-align: left; }
+.dl-meta dt { flex: 0 0 80px; }
+.dl-meta dd { min-width: 0; overflow-wrap: anywhere; }
+.dl-notes { max-width: 440px; width: 100%; margin: 16px auto 0; }
+.dl-notes h2 { margin: 0 0 4px; font-size: 1.1rem; }
+.dl-notes h3 { margin: 12px 0 4px; font-size: 0.95rem; }
+.dl-notes ul { margin: 0; padding-left: 20px; }
+.dl-notes li { margin: 2px 0; }
+.dl-notes summary { cursor: pointer; margin-top: 12px; color: var(--accent); }
+.dl-notes code { overflow-wrap: anywhere; }

@@ -18,7 +18,9 @@ function Status() {
           <a className="button" href={SETUP_URL} download>
             {eid.phase === "bridge-outdated" ? "eID-programma bijwerken" : "eID-programma installeren"}
           </a>
-          <span className="muted small">Windows · geen beheerdersrechten nodig · start daarna vanzelf</span>
+          <span className="muted small">
+            Windows · geen beheerdersrechten nodig · start daarna vanzelf · <a href="/download">releasenotes</a>
+          </span>
         </p>
       )}
       {eid.error && (
