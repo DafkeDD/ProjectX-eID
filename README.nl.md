@@ -46,7 +46,9 @@ of start `npm run eid:bridge:mock` voor een virtuele lezer via de echte bridge.
 | `lib/eid-client.ts` | Kiest echte bridge of virtuele kaart (`?mock=1`) |
 | `lib/eid-view.ts` | Zet kaartgegevens om naar wat de pagina toont, met afscherming |
 | `installer/eid-installer.json` | Websites die in de setup worden ingebakken |
+| `scripts/build-exe.mjs` | Bouwt het eID-programma (`npm run build:exe`) |
 | `scripts/build-installer.mjs` | Bouwt de Windows-setup (`npm run build:installer`) |
+| `installer/dafke-eid.iss` | Inno Setup-script (overgenomen uit DafkeDD_EID) |
 | `tests/` | Vitest-tests met de virtuele kaart |
 | `vendor/` | Het pakket `@dafkedd/eid` als `.tgz`, tot het gepubliceerd is |
 
@@ -56,19 +58,23 @@ Eindgebruikers hebben het eID-programma nodig. Met één commando bouw je een se
 van ProjectX al ingebakken zitten: dubbelklikken volstaat, zonder beheerdersrechten, en het programma
 start daarna automatisch bij het aanmelden in Windows.
 
-1. Zet het adres van ProjectX in productie in `installer/eid-installer.json` (`origins`, en
+1. De websites van ProjectX (lokaal, QA, ACC, productie) staan in `installer/eid-installer.json` (`origins`, en
    `authOrigins` als je aanmelden met PIN gebruikt).
-2. Eenmalig: `winget install JRSoftware.InnoSetup`, en `npm install` in je DafkeDD_EID-repo.
+2. Eenmalig: `winget install JRSoftware.InnoSetup`.
 3. Bouwen (op Windows, Node 22 of 24):
 
    ```powershell
-   $env:DAFKE_EID_REPO = "C:\pad\naar\DafkeDD_EID"
    npm run build:installer
    ```
 
+Alles zit in deze repo: het programma wordt gebouwd uit het meegeleverde pakket `@dafkedd/eid`
+(`npm run build:exe`, werkt op elk platform) en de setup uit `installer/dafke-eid.iss`.
+Je hoeft de setup meestal niet zelf te bouwen: CI bouwt en test hem op Windows bij elke PR, en
+elke release op GitHub bevat `projectx-eid-setup-<versie>.exe`.
+
 Resultaat: `public/downloads/projectx-eid-setup.exe` (+ `.sha256`). De app toont automatisch de knop
 "eID-programma installeren" als het programma niet draait, en die wijst naar dit bestand (ander adres:
-`NEXT_PUBLIC_EID_SETUP_URL`). Met `npm run build:installer -- --dry-run` zie je de stappen zonder te bouwen.
+`NEXT_PUBLIC_EID_SETUP_URL`).
 
 IT kan de setup stil uitrollen: `projectx-eid-setup.exe /VERYSILENT /SUPPRESSMSGBOXES`
 (zie `docs/uitrollen.md` in DafkeDD_EID voor Intune en extra parameters).
@@ -115,10 +121,14 @@ draaien alleen de tests (`ci.yml`). Alleen een push naar `release` start de rele
 
 | Stap | Environment | Wat |
 | --- | --- | --- |
-| CI | — | Typecheck, tests en build op Linux en Windows |
-| QA | `qa` | Build voor QA (uitrollen nog in te vullen) |
-| ACC | `acc` | Build voor acceptatie (uitrollen nog in te vullen) |
-| Release | `production` | Tag `v<versie>` + GitHub-release met zip en sha256 |
+| CI | — | Typecheck, tests en build op Linux en Windows; Windows-setup bouwen en testen; Docker-image bouwen |
+| Image | — | Docker-image (met de Windows-setup erin) naar `ghcr.io` |
+| QA | `qa` | Dat image uitrollen naar https://qa.dafkedd.be |
+| ACC | `acc` | Hetzelfde image naar https://acc.dafkedd.be |
+| Release | `production` | Hetzelfde image naar https://prod.dafkedd.be, dan tag `v<versie>` + GitHub-release met de Windows-setup, zip en sha256 |
+
+Uitrollen gaat via SSH naar onze eigen Debian-server met Docker en Caddy. Instellen en secrets:
+[deploy/README.nl.md](deploy/README.nl.md).
 
 Een release maken:
 

@@ -19,6 +19,7 @@ jobs:
   check:
     name: check (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -38,15 +39,91 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  setup:
+    name: setup (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Inno Setup klaarzetten
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe niet gevonden" }
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - run: npm run build:installer
+      - name: Setup testen (stil installeren, starten, verwijderen)
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = (Resolve-Path "public\downloads\projectx-eid-setup.exe").Path
+          $dir = "$env:LOCALAPPDATA\DafkeDD\eid"
+          $exe = "$dir\dafke-eid.exe"
+          # Niet Start-Process -Wait: dat wacht ook op alle kindprocessen, en de bridge blijft draaien.
+          function RunAndWait([string]$file, [string[]]$arguments, [string]$what) {
+            $p = Start-Process $file -ArgumentList $arguments -PassThru
+            if (-not $p.WaitForExit(180000)) { throw "$what hangt" }
+            if ($p.ExitCode -ne 0) { throw "$what gaf code $($p.ExitCode)" }
+          }
+          function Status { try { (Invoke-RestMethod http://127.0.0.1:47820/v1/status -Headers @{ Origin = "http://localhost:3000" } -TimeoutSec 2).name } catch { $null } }
+
+          RunAndWait $setup @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") "setup"
+          if (-not (Test-Path $exe)) { throw "Niet geïnstalleerd: $exe ontbreekt" }
+          Write-Host "Geïnstalleerd: dafke-eid $(& $exe --version)"
+          for ($i = 0; $i -lt 30 -and (Status) -ne "dafke-eid"; $i++) { Start-Sleep 1 }
+          if ((Status) -ne "dafke-eid") { throw "het programma draait niet na installeren" }
+          & $exe read --mock
+          if ($LASTEXITCODE -ne 0) { throw "dafke-eid read --mock mislukt" }
+
+          RunAndWait "$dir\unins000.exe" @("/VERYSILENT", "/SUPPRESSMSGBOXES") "verwijderen"
+          for ($i = 0; $i -lt 30 -and (Test-Path $exe); $i++) { Start-Sleep 1 }
+          if (Test-Path $exe) { throw "Na verwijderen staat $exe er nog" }
+          if (Status) { throw "het programma draait nog na verwijderen" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup
+          path: |
+            public/downloads/projectx-eid-setup.exe
+            public/downloads/projectx-eid-setup.exe.sha256
+          if-no-files-found: error
+
+  # Het Docker-image voor QA, ACC en productie moet blijven bouwen (zie Dockerfile en deploy/).
+  docker:
+    name: docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t projectx-eid:ci .
+      - name: Container starten en controleren
+        run: |
+          docker run -d --name projectx-ci -p 3000:3000 projectx-eid:ci
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:3000/; then echo "OK"; exit 0; fi
+            sleep 2
+          done
+          docker logs projectx-ci
+          exit 1
+
   # Eén vaste naam om als vereiste check voor main in te stellen.
   ci-check:
     name: CI-check
     if: always()
-    needs: [check]
+    needs: [check, setup, docker]
     runs-on: ubuntu-latest
     steps:
       - run: |
-          if [ "${{ needs.check.result }}" != "success" ]; then
-            echo "check: ${{ needs.check.result }}"
+          echo "check: ${{ needs.check.result }}, setup: ${{ needs.setup.result }}, docker: ${{ needs.docker.result }}"
+          if [ "${{ needs.check.result }}" != "success" ] || [ "${{ needs.setup.result }}" != "success" ] || [ "${{ needs.docker.result }}" != "success" ]; then
             exit 1
           fi

@@ -1,0 +1,15 @@
+.git
+.github
+node_modules
+**/node_modules
+.next
+**/.next
+out
+build
+coverage
+*.tsbuildinfo
+.env*.local
+deploy
+installer
+tests
+*.md

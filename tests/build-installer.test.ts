@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { installerSteps, readInstallerConfig } from "../scripts/build-installer.mjs";
+import { readInstallerConfig, setupCommand } from "../scripts/build-installer.mjs";
 
 const base = { origins: ["https://projectx.voorbeeld.be"] };
 
@@ -43,33 +41,35 @@ describe("readInstallerConfig", () => {
   });
 });
 
-describe("installerSteps", () => {
-  const repo = mkdtempSync(join(tmpdir(), "eid-repo-"));
-  mkdirSync(join(repo, "packages", "eid"), { recursive: true });
-  writeFileSync(join(repo, "packages", "eid", "package.json"), JSON.stringify({ version: "9.8.7" }));
-
-  it("bakt origins in het programma en geeft de setup een eigen naam", () => {
-    const config = readInstallerConfig({ origins: ["https://a.be", "https://b.be"], authOrigins: ["https://sso.a.be"], testpage: false });
-    const plan = installerSteps(config, { eidRepo: repo, outDir: "/uit", workDir: "/werk", iscc: "iscc", node: "node" });
-    expect(plan.version).toBe("9.8.7");
-    const [exe, setup] = plan.steps;
-    expect(exe!.args).toEqual([
-      join(repo, "scripts", "build-exe.mjs"),
-      "--origin", "https://a.be",
-      "--origin", "https://b.be",
-      "--auth-origin", "https://sso.a.be",
-      "--no-testpage",
-      "--out", "/werk",
+describe("setupCommand", () => {
+  it("geeft versie, programma, uitvoermap en setupnaam door aan Inno Setup", () => {
+    const config = readInstallerConfig({ origins: ["https://a.be"] });
+    const step = setupCommand(config, { version: "9.8.7", exe: "/werk/dafke-eid-windows-x64.exe", outDir: "/uit", iscc: "iscc" });
+    expect(step.command).toBe("iscc");
+    expect(step.args).toEqual([
+      "/DAppVersion=9.8.7",
+      "/DSourceExe=/werk/dafke-eid-windows-x64.exe",
+      "/DOutputDir=/uit",
+      "/Fprojectx-eid-setup",
+      "/Q",
+      expect.stringMatching(/installer[\\/]dafke-eid\.iss$/),
     ]);
-    expect(setup!.command).toBe("iscc");
-    expect(setup!.args).toContain("/DAppVersion=9.8.7");
-    expect(setup!.args).toContain("/Fprojectx-eid-setup");
-    expect(setup!.args).toContain(`/DSourceExe=${join("/werk", "dafke-eid-windows-x64.exe")}`);
-    expect(plan.setup).toBe(join("/uit", "projectx-eid-setup.exe"));
+    expect(step.setup).toBe(join("/uit", "projectx-eid-setup.exe"));
+    expect(step.args.join(" ")).not.toMatch(/token/i);
   });
+});
 
-  it("geeft nooit een token door", () => {
-    const plan = installerSteps(readInstallerConfig(base), { eidRepo: repo, outDir: "/uit", workDir: "/werk" });
-    expect(plan.steps.flatMap((s) => s.args).join(" ")).not.toMatch(/token/i);
+describe("eigen Inno Setup-script", () => {
+  const iss = readFileSync(new URL("../installer/dafke-eid.iss", import.meta.url));
+  const text = iss.toString("utf8");
+  it("is UTF-8 met BOM (nodig voor Inno Setup)", () => {
+    expect([...iss.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  });
+  it("houdt de AppId van DafkeDD_EID (zelfde programma)", () => {
+    expect(text).toContain("AppId={{318FA63C-09B5-4C3B-A80A-0A742BE1826B}");
+  });
+  it("bouwt projectx-eid-setup uit build/installer", () => {
+    expect(text).toContain("OutputBaseFilename=projectx-eid-setup");
+    expect(text).toContain("build\\installer\\dafke-eid-windows-x64.exe");
   });
 });
