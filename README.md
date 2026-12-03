@@ -3,7 +3,7 @@
 **English** · [Nederlands](README.nl.md)
 
 A small Next.js app that reads a Belgian eID card, in the browser and from the command line.
-Built on [`@dafkedd/eid`](https://github.com/DafkeDD/DafkeDD_EID).
+Built on [`@dafkedd/eid`](packages/eid), which lives in this repo too.
 
 ## How it works
 
@@ -48,9 +48,9 @@ or run `npm run eid:bridge:mock` for a virtual reader through the real bridge.
 | `installer/eid-installer.json` | Websites baked into the setup |
 | `scripts/build-exe.mjs` | Builds the eID program (`npm run build:exe`) |
 | `scripts/build-installer.mjs` | Builds the Windows setup (`npm run build:installer`) |
-| `installer/dafke-eid.iss` | Inno Setup script (taken from DafkeDD_EID) |
+| `installer/dafke-eid.iss` | Inno Setup script for the eID program |
 | `tests/` | Vitest tests with the virtual card |
-| `vendor/` | The `@dafkedd/eid` package as a `.tgz`, until it is published |
+| `packages/eid/` | The `@dafkedd/eid` package: source, tests and docs (npm workspace) |
 
 ## Installer for end users (Windows)
 
@@ -77,7 +77,7 @@ Result: `public/downloads/projectx-eid-setup.exe` (+ `.sha256`). The app automat
 address: `NEXT_PUBLIC_EID_SETUP_URL`).
 
 IT can deploy the setup silently: `projectx-eid-setup.exe /VERYSILENT /SUPPRESSMSGBOXES`
-(see `docs/uitrollen.md` in DafkeDD_EID, in Dutch, for Intune and extra parameters).
+(see `packages/eid/docs/uitrollen.md`, in Dutch, for Intune and extra parameters).
 
 **No token in the setup.** Anything inside a program people download can be extracted, so a baked-in
 token is not secret. `build:installer` therefore refuses a `token` in `eid-installer.json`. If you do
@@ -89,13 +89,16 @@ A code signing certificate is recommended for end users.
 
 ## Using it in another repo
 
-1. Copy `vendor/dafkedd-eid-*.tgz` and install it: `npm install ./vendor/dafkedd-eid-0.2.0.tgz`.
-   Once the package is published, this becomes `npm install @dafkedd/eid`.
+1. Install the package: `npm install @dafkedd/eid` (npmjs.com). From GitHub Packages instead: put
+   `@dafkedd:registry=https://npm.pkg.github.com` in `.npmrc`.
 2. Copy `components/` and `lib/` (or just what you need) and put `<EidSection />` on a page.
 3. Allow your website in the bridge: `npx dafke-eid serve --origin https://your-site.be`.
    End users install the `dafke-eid` program (see the `@dafkedd/eid` docs).
+4. Claude Code: `npm install` puts a skill in `.claude/skills/dafkedd-eid/` that explains the whole
+   package to Claude. Not there (pnpm, bun, `--ignore-scripts`)? Run `npx dafke-eid skill`.
+   See [packages/eid/README.md](packages/eid/README.md#claude-code-skill).
 
-PIN login and server-side token validation are also possible: see `docs/aan-de-slag.md` in DafkeDD_EID (in Dutch).
+PIN login and server-side token validation are also possible: see `packages/eid/docs/aan-de-slag.md` (in Dutch).
 
 ## Settings
 
@@ -137,6 +140,15 @@ npm run version:patch   # or version:minor / version:major, on developer
 
 Commit, PR `developer → main`, then PR `main → release`. After the merge the pipeline runs. If the tag
 already exists, no release is made.
+
+The package `@dafkedd/eid` has its own version (`packages/eid/package.json`). The Release step
+publishes it to **npmjs.com** and **GitHub Packages** when that version is not there yet; bump it with
+`npm version patch -w @dafkedd/eid`.
+
+**npmjs.com (set up once).** Create the free organisation **dafkedd** on npmjs.com, make a token under
+**Access Tokens → Generate New Token → Granular** (package scope `@dafkedd`, Read and write) and add it in
+this repo under **Settings → Secrets and variables → Actions** as `NPM_TOKEN`. Without that secret the
+pipeline skips npmjs.com with a warning. GitHub Packages needs nothing extra.
 
 **Approval buttons (set up once).** Go to **Settings → Environments** and open `acc` and `production`
 (they appear after the first run, or create them with **New environment**). Tick **Required reviewers**,
