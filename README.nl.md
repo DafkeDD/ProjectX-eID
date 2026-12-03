@@ -130,7 +130,7 @@ draaien alleen de tests (`ci.yml`). Alleen een push naar `release` start de rele
 | ACC | `acc` | Hetzelfde image naar https://acc.dafkedd.be |
 | Release | `production` | Hetzelfde image naar https://prod.dafkedd.be, dan tag `v<versie>` + GitHub-release met de Windows-setup, zip en sha256 |
 
-Uitrollen gaat via SSH naar onze eigen Debian-server met Docker en Caddy. Instellen en secrets:
+Onze eigen Debian-server met Docker en Caddy haalt elke nieuwe versie zelf op (geen inkomende SSH nodig). Instellen:
 [deploy/README.nl.md](deploy/README.nl.md).
 
 Een release maken:
