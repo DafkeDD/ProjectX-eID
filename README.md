@@ -136,7 +136,7 @@ like in Azure DevOps:
 | ACC | `acc` | Deploy the same image to https://acc.dafkedd.be |
 | Release | `production` | Same image to https://prod.dafkedd.be, then tag `v<version>` + GitHub release with the Windows setup, zip and sha256 |
 
-Deployment goes over SSH to our own Debian server with Docker and Caddy. Setup and secrets:
+Our own Debian server with Docker and Caddy fetches each new version itself (no inbound SSH needed). Setup:
 [deploy/README.md](deploy/README.md).
 
 Making a release:

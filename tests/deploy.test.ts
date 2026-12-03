@@ -8,16 +8,20 @@ describe("uitrollen naar de eigen server", () => {
   const action = read(".github/actions/deploy/action.yml");
   const installer = JSON.parse(read("installer/eid-installer.json")) as { origins: string[] };
 
-  it("laat de deploy-sleutel alleen het deploy-script starten", () => {
-    expect(setup).toContain('restrict,command=\\"$BASE/bin/deploy\\"');
+  it("laat de server zelf ophalen: geen inkomende SSH, alleen deployments van de pipeline", () => {
+    expect(setup).not.toContain("authorized_keys\n");
+    expect(setup).toContain('task=deploy:server');
+    expect(setup).toContain('"$creator" != "github-actions[bot]"');
     expect(setup).toMatch(/case "\$environment" in qa\|acc\|production\)/);
     expect(setup).toContain("passwd -l deploy");
+    expect(setup).toContain("read -rs TOKEN");
   });
 
-  it("controleert de server-sleutel en slaat over zonder DEPLOY_HOST", () => {
-    expect(action).toContain("StrictHostKeyChecking=yes");
-    expect(action).toContain("::warning::Geen DEPLOY_HOST");
-    expect(action).not.toMatch(/StrictHostKeyChecking=no|ssh-keyscan/);
+  it("maakt een deployment aan en wacht op het antwoord van de server", () => {
+    expect(action).toContain('task: "deploy:server"');
+    expect(action).toContain("deployments/$id/statuses");
+    expect(action).toContain("::warning::Geen DEPLOY_URL");
+    expect(action).not.toMatch(/ssh |StrictHostKeyChecking|ssh-keyscan/);
   });
 
   it("bouwt een zelfstandige Next.js-server voor het image", () => {

@@ -10,17 +10,29 @@ ProjectX draait op één Debian-server, in Docker, met [Caddy](https://caddyserv
 | ACC | https://acc.dafkedd.be | `projectx-acc` |
 | Productie | https://prod.dafkedd.be | `projectx-production` |
 
-De release-pipeline (`.github/workflows/release.yml`) bouwt bij een push naar `release` één Docker-image,
-zet het op `ghcr.io` en rolt **hetzelfde** image na elkaar uit naar QA, ACC en productie. GitHub logt via
-SSH in als de gebruiker `deploy`. Die sleutel mag op de server niets anders dan `/opt/projectx/bin/deploy`
-starten: geen shell, geen bestanden lezen. Wordt een nieuwe versie niet gezond, dan zet de server de
-vorige versie terug.
+## Hoe het werkt
+
+De server **haalt zelf op**: GitHub hoeft niet bij de server te kunnen, dus de SSH-poort mag dicht blijven
+of beperkt zijn tot een paar IP-adressen.
+
+1. Bij een push naar `release` bouwt de pipeline (`.github/workflows/release.yml`) één Docker-image en zet
+   het op `ghcr.io` (publiek, het image bevat geen geheimen).
+2. De stappen QA, ACC en Release maken elk een GitHub-deployment aan (task `deploy:server`) met dat image,
+   en wachten.
+3. De dienst `projectx-agent` op de server kijkt elke 20 seconden of er een nieuwe deployment is, haalt het
+   image op, start het en meldt `success` of `failure` terug. Wordt de nieuwe versie niet gezond, dan
+   zet de server de vorige terug.
+4. De pipeline ziet het antwoord en controleert daarna het adres van de omgeving.
+
+De agent gebruikt een GitHub-token dat alleen deployments van deze repo mag lezen en bijwerken, en voert
+alleen deployments uit die de pipeline zelf (`github-actions[bot]`) aanmaakte.
 
 ## Eenmalig instellen
 
 ### 1. DNS
 
-Maak bij de beheerder van `dafkedd.be` drie A-records die naar de server wijzen:
+Maak bij de beheerder van `dafkedd.be` drie A-records die naar de server wijzen. Laat bestaande records
+(zoals MX voor mail) staan.
 
 | Naam | Type | Waarde |
 | --- | --- | --- |
@@ -34,41 +46,30 @@ Controleren (mag een tijdje duren):
 nslookup qa.dafkedd.be
 ```
 
-### 2. De server klaarzetten
+Poort 80 en 443 moeten van buitenaf tot bij de server geraken (voor Let's Encrypt en de websites).
 
-Log in (bij OVH als `debian`, root mag meestal niet rechtstreeks) en voer het script uit met `sudo`. Het installeert Docker, maakt de gebruiker `deploy`, zet Caddy
-op en toont op het einde de waarden voor GitHub. Je mag het later opnieuw uitvoeren.
+### 2. GitHub-token voor de server
 
-```bash
-ssh -p 22822 debian@51.75.77.10
-```
+Ga naar [Fine-grained tokens → Generate new token](https://github.com/settings/personal-access-tokens/new):
+
+- **Token name**: `projectx-server`
+- **Expiration**: bv. 1 jaar (zet een herinnering om het te vernieuwen)
+- **Repository access**: *Only select repositories* → `DafkeDD/ProjectX-eID`
+- **Permissions → Repository permissions → Deployments**: *Read and write*
+
+Klik op **Generate token** en kopieer het (begint met `github_pat_`). Plak het nergens anders dan in stap 3.
+
+### 3. De server klaarzetten
+
+Log in op de server en voer het script uit als root (of met `sudo`). Het installeert Docker, zet Caddy en
+de agent op, en vraagt op het einde het token. Je mag het later opnieuw uitvoeren.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DafkeDD/ProjectX-eID/developer/deploy/setup-server.sh -o setup-server.sh
-sudo bash setup-server.sh --host 51.75.77.10 --ssh-port 22822 --qa qa.dafkedd.be --acc acc.dafkedd.be --prod prod.dafkedd.be --email jij@dafkedd.be
+bash setup-server.sh --qa qa.dafkedd.be --acc acc.dafkedd.be --prod prod.dafkedd.be --email jij@dafkedd.be
 ```
 
 Het e-mailadres gebruikt Let's Encrypt alleen om te waarschuwen als een certificaat dreigt te vervallen.
-Heeft je hostingprovider een firewall, zet dan poort 80 en 443 open (en laat 22822 open).
-
-### 3. Secrets in GitHub
-
-Ga naar **Settings → Secrets and variables → Actions → Secrets → New repository secret** en maak
-deze vijf aan, met de waarden die het script toonde:
-
-| Secret | Waarde |
-| --- | --- |
-| `DEPLOY_HOST` | `51.75.77.10` |
-| `DEPLOY_PORT` | `22822` |
-| `DEPLOY_USER` | `deploy` |
-| `DEPLOY_KNOWN_HOSTS` | de regels die beginnen met `[51.75.77.10]:22822` |
-| `DEPLOY_SSH_KEY` | de privésleutel, inclusief `-----BEGIN …` en `-----END …` |
-
-Gooi daarna de kopie van de sleutel op de server weg:
-
-```bash
-rm /opt/projectx/github-deploy-key
-```
 
 ### 4. Adres per omgeving
 
@@ -81,32 +82,41 @@ Ga naar **Settings → Environments**, open `qa`, `acc` en `production` (of maak
 | `acc` | `https://acc.dafkedd.be` |
 | `production` | `https://prod.dafkedd.be` |
 
-Na het uitrollen controleert de pipeline dat adres. Zet ook **Required reviewers** op `acc` en
-`production`, dan wacht de pipeline op jouw goedkeuring voor die stappen.
+Zonder `DEPLOY_URL` slaat de pipeline die omgeving over met een waarschuwing. Zet ook **Required
+reviewers** op `acc` en `production`, dan wacht de pipeline op jouw goedkeuring voor die stappen.
 
 ## Uitrollen
 
 Gewoon releasen zoals in de hoofd-README: PR `main → release`. In het tabblad **Actions** zie je
-**Image → QA → ACC → Release**. Zolang `DEPLOY_HOST` niet ingesteld is, slaan QA, ACC en productie
-het uitrollen over met een waarschuwing.
+**Image → QA → ACC → Release**, en in de stap "Uitrollen" wat de server terugmeldt.
 
-**Terug naar een vorige versie:** open in **Actions** de run van die versie en kies
-**Re-run jobs** op de stap van de omgeving. Die zet precies het image van toen terug.
+**Terug naar een vorige versie:** open in **Actions** de run van die versie en kies **Re-run jobs** op de
+stap van de omgeving. Die maakt een nieuwe deployment met het image van toen.
 
 ## Op de server kijken
 
 ```bash
+journalctl -u projectx-agent -f
 docker ps
 docker logs --tail 100 projectx-production
 docker logs --tail 100 caddy
 cat /opt/projectx/production/.env
 ```
 
-| Map | Wat |
+| Pad | Wat |
 | --- | --- |
-| `/opt/projectx/bin/deploy` | Script dat GitHub via SSH aanroept |
+| `/opt/projectx/bin/agent` | De dienst `projectx-agent`: deployments ophalen en uitrollen |
+| `/opt/projectx/bin/deploy` | Eén omgeving uitrollen: `deploy <qa\|acc\|production> <image>` |
+| `/opt/projectx/agent.env` | Het GitHub-token (alleen leesbaar voor `deploy`) |
 | `/opt/projectx/<omgeving>/` | `compose.yml` en `.env` (welk image draait) |
 | `/opt/projectx/caddy/` | `Caddyfile` en `compose.yml` van Caddy |
+
+**Token vernieuwen:** maak een nieuw token (stap 2), en dan op de server:
+
+```bash
+rm /opt/projectx/agent.env
+bash setup-server.sh --qa qa.dafkedd.be --acc acc.dafkedd.be --prod prod.dafkedd.be --email jij@dafkedd.be
+```
 
 Een domein wijzigen: voer `setup-server.sh` opnieuw uit met de nieuwe namen, en pas
 `installer/eid-installer.json` aan (de websites die het eID-programma toelaat).

@@ -46,5 +46,7 @@ describe("release-workflow", () => {
     for (const env of ["qa", "acc", "production"]) expect(release).toContain(`environment: ${env}\n`);
     expect(release.match(/image: \$\{\{ needs\.image\.outputs\.image \}\}/g)?.length).toBe(3);
     expect(ci).toMatch(/docker:\n[\s\S]*docker build/);
+    expect(release.match(/deployments: write/g)?.length).toBe(3);
+    expect(release).not.toContain("secrets.DEPLOY_");
   });
 });
