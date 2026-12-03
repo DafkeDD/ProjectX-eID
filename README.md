@@ -58,7 +58,7 @@ End users need the eID program. One command builds a setup with ProjectX's websi
 double-clicking is enough, no admin rights needed, and the program then starts automatically when
 the user signs in to Windows.
 
-1. Put ProjectX's production address in `installer/eid-installer.json` (`origins`, and
+1. ProjectX's websites (local, QA, ACC, production) are in `installer/eid-installer.json` (`origins`, and
    `authOrigins` if you use PIN login).
 2. Once: `winget install JRSoftware.InnoSetup`.
 3. Build (on Windows, Node 22 or 24):
@@ -123,10 +123,14 @@ like in Azure DevOps:
 
 | Step | Environment | What |
 | --- | --- | --- |
-| CI | — | Typecheck, tests and build on Linux and Windows; build and test the Windows setup |
-| QA | `qa` | Build for QA (deployment still to be filled in) |
-| ACC | `acc` | Build for acceptance (deployment still to be filled in) |
-| Release | `production` | Tag `v<version>` + GitHub release with the Windows setup, zip and sha256 |
+| CI | — | Typecheck, tests and build on Linux and Windows; build and test the Windows setup; build the Docker image |
+| Image | — | Docker image (with the Windows setup inside) to `ghcr.io` |
+| QA | `qa` | Deploy that image to https://qa.dafkedd.be |
+| ACC | `acc` | Deploy the same image to https://acc.dafkedd.be |
+| Release | `production` | Same image to https://prod.dafkedd.be, then tag `v<version>` + GitHub release with the Windows setup, zip and sha256 |
+
+Deployment goes over SSH to our own Debian server with Docker and Caddy. Setup and secrets:
+[deploy/README.md](deploy/README.md).
 
 Making a release:
 
