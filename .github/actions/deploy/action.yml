@@ -1,5 +1,9 @@
 name: Uitrollen naar de server
-description: Zet een image op de eigen server via SSH (zie deploy/README.nl.md). Slaat over met een waarschuwing als DEPLOY_HOST niet ingesteld is.
+description: >-
+  Vraagt de eigen server om een image uit te rollen en wacht op het resultaat (zie deploy/README.nl.md).
+  De server haalt zelf op: deze stap maakt een GitHub-deployment (task deploy:server) aan, de dienst
+  projectx-agent op de server rolt uit en meldt success of failure terug. Slaat over met een waarschuwing
+  als DEPLOY_URL niet ingesteld is.
 
 inputs:
   environment:
@@ -9,67 +13,67 @@ inputs:
     description: Volledige image-naam, bv. ghcr.io/dafkedd/projectx-eid@sha256:…
     required: true
   url:
-    description: Adres om na het uitrollen te controleren (vars.DEPLOY_URL)
+    description: Adres van de omgeving (vars.DEPLOY_URL), wordt na het uitrollen gecontroleerd
     required: false
-  host:
-    required: false
-  port:
-    required: false
-  user:
-    required: false
-  ssh-key:
-    required: false
-  known-hosts:
-    required: false
-  registry-token:
-    description: Token waarmee de server het image van ghcr.io haalt (github.token, alleen tijdens deze job geldig)
+  token:
+    description: github.token, met permissions deployments write
     required: true
+  timeout-minutes:
+    description: Hoe lang wachten op de server
+    required: false
+    default: "10"
 
 runs:
   using: composite
   steps:
     - name: Uitrollen
+      id: deploy
       shell: bash
       env:
         ENVIRONMENT: ${{ inputs.environment }}
         IMAGE: ${{ inputs.image }}
-        DEPLOY_HOST: ${{ inputs.host }}
-        DEPLOY_PORT: ${{ inputs.port }}
-        DEPLOY_USER: ${{ inputs.user }}
-        DEPLOY_SSH_KEY: ${{ inputs.ssh-key }}
-        DEPLOY_KNOWN_HOSTS: ${{ inputs.known-hosts }}
-        REGISTRY_TOKEN: ${{ inputs.registry-token }}
+        URL: ${{ inputs.url }}
+        GH_TOKEN: ${{ inputs.token }}
+        WAIT: ${{ inputs.timeout-minutes }}
       run: |
-        if [ -z "$DEPLOY_HOST" ]; then
-          echo "::warning::Geen DEPLOY_HOST: $ENVIRONMENT niet uitgerold (zie deploy/README.nl.md)."
+        if [ -z "$URL" ]; then
+          echo "::warning::Geen DEPLOY_URL voor $ENVIRONMENT: niet uitgerold (zie deploy/README.nl.md)."
+          echo "skipped=true" >> "$GITHUB_OUTPUT"
           exit 0
         fi
-        if [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
-          echo "::error::DEPLOY_SSH_KEY en DEPLOY_KNOWN_HOSTS zijn nodig om naar $DEPLOY_HOST uit te rollen."
-          exit 1
-        fi
-        dir="$RUNNER_TEMP/ssh"
-        install -d -m 700 "$dir"
-        printf '%s\n' "$DEPLOY_SSH_KEY" > "$dir/key"
-        printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$dir/known_hosts"
-        chmod 600 "$dir/key" "$dir/known_hosts"
-        # De server staat voor deze sleutel alleen "deploy <omgeving> <image>" toe; het token gaat via stdin.
-        printf '%s' "$REGISTRY_TOKEN" | ssh -i "$dir/key" -p "${DEPLOY_PORT:-22}" \
-          -o UserKnownHostsFile="$dir/known_hosts" -o StrictHostKeyChecking=yes -o BatchMode=yes \
-          -o ConnectTimeout=20 -o ServerAliveInterval=15 \
-          "${DEPLOY_USER:-deploy}@$DEPLOY_HOST" "deploy $ENVIRONMENT $IMAGE"
-        rm -rf "$dir"
+        body=$(jq -nc --arg ref "$GITHUB_SHA" --arg env "$ENVIRONMENT" --arg image "$IMAGE" --arg url "$URL" \
+          --argjson prod "$([ "$ENVIRONMENT" = production ] && echo true || echo false)" \
+          '{ref: $ref, environment: $env, task: "deploy:server", auto_merge: false, required_contexts: [],
+            production_environment: $prod, description: "Uitrollen op de eigen server",
+            payload: {image: $image, url: $url}}')
+        id=$(gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id <<<"$body")
+        echo "Deployment $id aangemaakt; wachten tot de server hem oppikt (projectx-agent)..."
+        deadline=$(( $(date +%s) + WAIT * 60 ))
+        last=""
+        while [ "$(date +%s)" -lt "$deadline" ]; do
+          status=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0] | "\(.state)\t\(.description)"' || true)
+          state=${status%%$'\t'*}
+          if [ -n "$status" ] && [ "$status" != "$last" ]; then echo "server: ${status/$'\t'/: }"; last=$status; fi
+          case "$state" in
+            success) exit 0 ;;
+            failure|error) echo "::error::Uitrollen naar $ENVIRONMENT mislukt: ${status#*$'\t'}"; exit 1 ;;
+          esac
+          sleep 10
+        done
+        echo "::error::De server reageerde niet binnen $WAIT minuten. Draait projectx-agent? (journalctl -u projectx-agent)"
+        exit 1
 
     - name: Controleren
-      if: inputs.url != '' && inputs.host != ''
+      if: steps.deploy.outputs.skipped != 'true'
       shell: bash
       env:
+        ENVIRONMENT: ${{ inputs.environment }}
         URL: ${{ inputs.url }}
       run: |
         for i in $(seq 1 20); do
           if curl -fsS -o /dev/null --max-time 10 "$URL"; then
             echo "OK: $URL"
-            echo "### ${{ inputs.environment }}: $URL" >> "$GITHUB_STEP_SUMMARY"
+            echo "### $ENVIRONMENT: $URL" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           sleep 6
