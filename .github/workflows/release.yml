@@ -2,9 +2,13 @@ name: Release
 
 # Alleen op de branch `release` (meestal een merge main → release). Stappen, zoals in Azure DevOps:
 #   1. ci          alle tests (ci.yml)
-#   2. qa          uitrollen naar QA            (environment "qa")
-#   3. acc         uitrollen naar acceptatie    (environment "acc")
-#   4. release     tag v<versie> + GitHub-release met de Windows-setup (environment "production")
+#   2. image       Docker-image bouwen (met de Windows-setup erin) en naar ghcr.io zetten
+#   3. qa          dat image uitrollen naar QA            (environment "qa")
+#   4. acc         hetzelfde image naar acceptatie        (environment "acc")
+#   5. release     hetzelfde image naar productie, tag v<versie> + GitHub-release met de Windows-setup
+#                  (environment "production")
+# Uitrollen gaat via SSH naar de eigen server (deploy/README.nl.md). Zonder secret DEPLOY_HOST wordt er
+# niet uitgerold, alleen gewaarschuwd.
 # Met "Required reviewers" op een environment wacht die stap op een knop "Approve" in het tabblad Actions.
 # Bestaat tag v<versie> al, dan wordt er geen release gemaakt: verhoog eerst de versie (npm run version:patch).
 
@@ -23,49 +27,119 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
-  qa:
-    name: QA
+  image:
+    name: Image
     needs: ci
     runs-on: ubuntu-latest
-    environment: qa
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Windows-setup ophalen (uit de CI-stap), voor de downloadknop in de app
+        uses: actions/download-artifact@v4
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      # TODO: hier uitrollen naar de QA-omgeving (bv. Azure Web App, Vercel of een eigen server).
-      - run: echo "QA-build klaar voor ${GITHUB_SHA::7}. Uitrollen naar QA is nog niet ingesteld."
+          name: windows-setup
+          path: public/downloads
+      - name: Bouwen en naar ghcr.io
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          version=$(node -p "require('./package.json').version")
+          tag="$repo:$version-${GITHUB_SHA::7}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$version" \
+            -t "$tag" -t "$repo:sha-$GITHUB_SHA" .
+          docker push "$tag"
+          docker push "$repo:sha-$GITHUB_SHA"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$tag")
+          echo "image=$digest" >> "$GITHUB_OUTPUT"
+          echo "### Image: \`$tag\`" >> "$GITHUB_STEP_SUMMARY"
+
+  qa:
+    name: QA
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: qa
+      url: ${{ vars.DEPLOY_URL }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/deploy
+        with:
+          environment: qa
+          image: ${{ needs.image.outputs.image }}
+          url: ${{ vars.DEPLOY_URL }}
+          host: ${{ secrets.DEPLOY_HOST }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          user: ${{ secrets.DEPLOY_USER }}
+          ssh-key: ${{ secrets.DEPLOY_SSH_KEY }}
+          known-hosts: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          registry-token: ${{ github.token }}
 
   acc:
     name: ACC
-    needs: qa
+    needs: [image, qa]
     runs-on: ubuntu-latest
-    environment: acc
+    timeout-minutes: 15
+    environment:
+      name: acc
+      url: ${{ vars.DEPLOY_URL }}
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/deploy
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      # TODO: hier uitrollen naar de acceptatie-omgeving.
-      - run: echo "ACC-build klaar voor ${GITHUB_SHA::7}. Uitrollen naar ACC is nog niet ingesteld."
+          environment: acc
+          image: ${{ needs.image.outputs.image }}
+          url: ${{ vars.DEPLOY_URL }}
+          host: ${{ secrets.DEPLOY_HOST }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          user: ${{ secrets.DEPLOY_USER }}
+          ssh-key: ${{ secrets.DEPLOY_SSH_KEY }}
+          known-hosts: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          registry-token: ${{ github.token }}
 
   release:
     name: Release
-    needs: acc
+    needs: [image, acc]
     runs-on: ubuntu-latest
-    environment: production
+    environment:
+      name: production
+      url: ${{ vars.DEPLOY_URL }}
     permissions:
       contents: write
+      packages: read
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Uitrollen naar productie
+        uses: ./.github/actions/deploy
+        with:
+          environment: production
+          image: ${{ needs.image.outputs.image }}
+          url: ${{ vars.DEPLOY_URL }}
+          host: ${{ secrets.DEPLOY_HOST }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          user: ${{ secrets.DEPLOY_USER }}
+          ssh-key: ${{ secrets.DEPLOY_SSH_KEY }}
+          known-hosts: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          registry-token: ${{ github.token }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
