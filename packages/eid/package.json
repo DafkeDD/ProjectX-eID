@@ -113,7 +113,8 @@
     "test:integration": "vitest run --config vitest.integration.mts",
     "fetch-roots": "node scripts/fetch-belgium-roots.mjs",
     "test-pki": "bash scripts/make-test-pki.sh",
-    "postinstall": "node scripts/postinstall.mjs"
+    "postinstall": "node scripts/postinstall.mjs",
+    "prepare": "npm run build"
   },
   "peerDependencies": {
     "@nestjs/common": ">=10",
