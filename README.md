@@ -99,8 +99,10 @@ A code signing certificate is recommended for end users.
 
 ## Using it in another repo
 
-1. Install the package: `npm install @dafkedd/eid` (npmjs.com). From GitHub Packages instead: put
-   `@dafkedd:registry=https://npm.pkg.github.com` in `.npmrc`.
+1. Install the package from its GitHub release (no login needed, the repo is public):
+   `npm install https://github.com/DafkeDD/ProjectX-eID/releases/download/eid-v0.2.0/dafkedd-eid-0.2.0.tgz`.
+   The workflow `eID-pakket` makes that release when `packages/eid` changes on `main`; for a new release,
+   raise the version in `packages/eid/package.json` first.
 2. Copy `components/` and `lib/` (or just what you need) and put `<EidSection />` on a page.
 3. Allow your website in the bridge: `npx dafke-eid serve --origin https://your-site.be`.
    End users install the `dafke-eid` program (see the `@dafkedd/eid` docs).
