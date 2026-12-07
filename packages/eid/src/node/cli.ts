@@ -14,7 +14,17 @@ import { diagnose } from "./diagnose";
 import { startBridge, type Bridge } from "./bridge";
 import type { PcscBackend } from "./pcsc/backend";
 import { configFromEnv, readConfigFile, resolveConfig, type BridgeConfig } from "./config";
-import { install, uninstall, openInBrowser, defaultInstallDeps, type InstallResult, type UninstallResult } from "./install";
+import {
+  configureInstalled,
+  defaultInstallDeps,
+  install,
+  openInBrowser,
+  uninstall,
+  type ConfigChange,
+  type ConfigureResult,
+  type InstallResult,
+  type UninstallResult,
+} from "./install";
 import { Logbook } from "./logbook";
 import { appDir, embeddedConfig, isSea, runningInstalled } from "./runtime";
 import { join, resolve } from "node:path";
@@ -35,6 +45,8 @@ Commando's:
   diag                  Toon de ruwe PC/SC-toestand (zonder persoonsgegevens)
   install               Installeer voor deze gebruiker, met autostart en snelkoppeling
   uninstall             Verwijder de installatie
+  config                Toon de instellingen van het geïnstalleerde programma, of pas de
+                        websites aan (met de opties hieronder); het programma herstart dan
   skill                 Zet de Claude Code-skill in dit project (.claude/skills/dafkedd-eid)
 
 Opties voor serve:
@@ -54,6 +66,13 @@ Opties voor install / uninstall:
   --silent              Geen browser openen, niet wachten (voor IT-uitrol)
   --from-setup          (install, Windows) aangeroepen door de setup: geen eigen Apps-vermelding
   --keep-files          (uninstall) bestanden laten staan; alleen autostart en snelkoppeling weg
+
+Opties voor config (laten de rest van de lijst staan; mag meermaals of met komma's):
+  --add-origin <patr.>        Website mag de kaart lezen
+  --remove-origin <patr.>     Website mag de kaart niet meer lezen
+  --add-auth-origin <patr.>   Website mag aanmelden met PIN
+  --remove-auth-origin <patr.> Website mag niet meer aanmelden met PIN
+  Voorbeeld: dafke-eid config --add-auth-origin https://app.voorbeeld.be
 
 Opties voor skill:
   --dir <pad>           Projectmap (standaard de huidige map)
@@ -90,6 +109,7 @@ export interface SystemDeps {
   embedded(): BridgeConfig;
   install(config: BridgeConfig, embedded: BridgeConfig, options?: { fromSetup?: boolean }): Promise<InstallResult>;
   uninstall(options?: { keepFiles?: boolean }): Promise<UninstallResult>;
+  configure(change: ConfigChange, embedded: BridgeConfig): Promise<ConfigureResult>;
   isRunning(port: number): Promise<boolean>;
   openUrl(url: string): void;
 }
@@ -101,6 +121,7 @@ export const defaultSystem: SystemDeps = {
   embedded: embeddedConfig,
   install: (config, embedded, options) => install({ config, embedded, ...options }),
   uninstall: (options) => uninstall(options),
+  configure: (change, embedded) => configureInstalled(change, embedded),
   isRunning: (port) => defaultInstallDeps().isRunning(port),
   openUrl: (url) => openInBrowser(url),
 };
@@ -148,6 +169,7 @@ interface ParsedArgs {
   port: number | undefined;
   origins: string[];
   authOrigins: string[];
+  change: { addOrigins: string[]; removeOrigins: string[]; addAuthOrigins: string[]; removeAuthOrigins: string[] };
   token: string | undefined;
   testpage: boolean | undefined;
   logFile: string | undefined;
@@ -162,7 +184,7 @@ interface ParsedArgs {
 }
 
 function parseArgs(argv: readonly string[]): ParsedArgs | string {
-  const args: ParsedArgs = { command: undefined, reader: undefined, full: false, json: false, photo: true, mock: false, debug: false, port: undefined, origins: [], authOrigins: [], token: undefined, testpage: undefined, logFile: undefined, configFile: undefined, silent: false, fromSetup: false, keepFiles: false, dir: undefined, force: false, version: false, help: false };
+  const args: ParsedArgs = { command: undefined, reader: undefined, full: false, json: false, photo: true, mock: false, debug: false, port: undefined, origins: [], authOrigins: [], change: { addOrigins: [], removeOrigins: [], addAuthOrigins: [], removeAuthOrigins: [] }, token: undefined, testpage: undefined, logFile: undefined, configFile: undefined, silent: false, fromSetup: false, keepFiles: false, dir: undefined, force: false, version: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     switch (arg) {
@@ -232,6 +254,16 @@ function parseArgs(argv: readonly string[]): ParsedArgs | string {
         const value = argv[++i];
         if (value === undefined || value.startsWith("--")) return `${arg} verwacht een patroon`;
         (arg === "--origin" ? args.origins : args.authOrigins).push(...value.split(",").map((o) => o.trim()).filter(Boolean));
+        break;
+      }
+      case "--add-origin":
+      case "--remove-origin":
+      case "--add-auth-origin":
+      case "--remove-auth-origin": {
+        const value = argv[++i];
+        if (value === undefined || value.startsWith("--")) return `${arg} verwacht een patroon`;
+        const key = ({ "--add-origin": "addOrigins", "--remove-origin": "removeOrigins", "--add-auth-origin": "addAuthOrigins", "--remove-auth-origin": "removeAuthOrigins" } as const)[arg];
+        args.change[key].push(...value.split(",").map((o) => o.trim()).filter(Boolean));
         break;
       }
       case "--token": {
@@ -435,6 +467,34 @@ async function testCommand(args: ParsedArgs, deps: CliDeps, env: Record<string, 
   }
 }
 
+async function configCommand(args: ParsedArgs, deps: CliDeps): Promise<CliResult> {
+  const sys = systemOf(deps);
+  const changing = Object.values(args.change).some((list) => list.length > 0);
+  if (!changing && (args.origins.length > 0 || args.authOrigins.length > 0)) {
+    return { code: 1, stdout: "", stderr: "Gebruik bij config --add-origin/--remove-origin en --add-auth-origin/--remove-auth-origin (of install om de hele lijst te vervangen).\n" };
+  }
+  try {
+    const result = await sys.configure(args.change, sys.embedded());
+    const { effective: c } = result;
+    let stdout = result.changed ? "Instellingen aangepast.\n" : "";
+    stdout +=
+      `Instellingen van DafkeDD eID (${result.paths.config})\n` +
+      line("  Lezen:", c.origins.join(", ")) +
+      line("  Aanmelden (PIN):", c.authOrigins.join(", ") || "(geen)") +
+      line("  Poort:", String(c.port)) +
+      line("  Token:", c.token ? "vereist" : "nee") +
+      line("  Testpagina:", c.testpage ? `aan (http://127.0.0.1:${c.port}/)` : "uit") +
+      line("  Programma:", !result.installed ? "niet geïnstalleerd" : result.running ? (result.restarted ? "herstart, draait" : "draait") : "draait niet");
+    if (result.changed && result.installed && !result.running) {
+      return { code: 2, stdout, stderr: "Het programma antwoordt (nog) niet na het herstarten. Kijk in het logbestand of open de testpagina later opnieuw.\n" };
+    }
+    if (result.changed && !result.installed) stdout += "\nHet programma is niet geïnstalleerd: de instellingen gelden bij de volgende installatie.\n";
+    return { code: 0, stdout, stderr: "" };
+  } catch (error) {
+    return errorResult(error);
+  }
+}
+
 function skillCommand(args: ParsedArgs, deps: CliDeps): CliResult {
   try {
     const projectDir = resolve(args.dir ?? deps.cwd?.() ?? process.cwd());
@@ -466,6 +526,7 @@ export async function runCli(
   if (args.command === "uninstall") return uninstallCommand(args, deps);
   if (args.command === "test") return testCommand(args, deps, env);
   if (args.command === "skill") return skillCommand(args, deps);
+  if (args.command === "config") return configCommand(args, deps);
 
   if (args.command === "diag") {
     const create = deps.createBackend ?? defaultDeps.createBackend!;

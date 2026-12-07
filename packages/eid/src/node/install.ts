@@ -18,9 +18,9 @@ import { spawn, execFile } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
-import { EidError } from "../core";
+import { assertOriginPattern, EidError } from "../core";
 import { VERSION } from "../version";
-import { normalizeConfig, resolveConfig, type BridgeConfig } from "./config";
+import { normalizeConfig, resolveConfig, type BridgeConfig, type ResolvedConfig } from "./config";
 import { appDir, exeName } from "./runtime";
 
 export const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -262,12 +262,43 @@ export function hasSetupUninstaller(deps: Pick<InstallDeps, "platform" | "env" |
   return deps.platform === "win32" && deps.fs.exists(win32.join(installPaths(deps).dir, SETUP_UNINSTALLER));
 }
 
+/** Zelfde website, ongeacht hoofdletters of een slash op het einde. */
+const originKey = (origin: string) => origin.trim().toLowerCase().replace(/\/+$/, "");
+
+/** Lijsten samenvoegen zonder dubbels; de volgorde van de eerste lijst blijft. */
+export function unionOrigins(...lists: Array<readonly string[] | undefined>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const origin of lists.flatMap((l) => l ?? [])) {
+    if (seen.has(originKey(origin))) continue;
+    seen.add(originKey(origin));
+    out.push(origin);
+  }
+  return out;
+}
+
+/**
+ * Instellingen bij (her)installeren:
+ * - opgegeven op de opdrachtregel (`given`) wint altijd, ook voor de lijsten (vervangt ze);
+ * - anders wint de bestaande config.json van de ingebakken waarden (poort, token, testpagina);
+ * - maar de websites (`origins`, `authOrigins`) worden SAMENGEVOEGD: een nieuwe versie met extra
+ *   ingebakken websites werkt dan meteen, ook bij wie al een config.json had.
+ */
+export function mergeInstallConfig(embedded: BridgeConfig | undefined, existing: BridgeConfig | undefined, given: BridgeConfig | undefined): BridgeConfig {
+  const merged: BridgeConfig = { ...embedded, ...existing, ...given };
+  for (const key of ["origins", "authOrigins"] as const) {
+    if (given?.[key] !== undefined) continue;
+    if (existing?.[key] === undefined && embedded?.[key] === undefined) continue;
+    merged[key] = unionOrigins(existing?.[key], embedded?.[key]);
+  }
+  return normalizeConfig(merged, "instellingen");
+}
+
 export async function install(options: InstallOptions = {}, deps: InstallDeps = defaultInstallDeps()): Promise<InstallResult> {
   const paths = installPaths(deps);
   const upgraded = deps.fs.exists(paths.exe);
   const fromSetup = deps.platform === "win32" && (options.fromSetup ?? hasSetupUninstaller(deps));
 
-  // Instellingen: nieuw opgegeven > bestaande config.json > ingebakken.
   const existingText = upgraded ? deps.fs.readFile(paths.config) : undefined;
   let existing: BridgeConfig | undefined;
   try {
@@ -275,7 +306,7 @@ export async function install(options: InstallOptions = {}, deps: InstallDeps = 
   } catch {
     existing = undefined; // kapotte config.json: opnieuw beginnen met de nieuwe/ingebakken instellingen
   }
-  const merged = normalizeConfig({ ...options.embedded, ...existing, ...options.config }, "instellingen");
+  const merged = mergeInstallConfig(options.embedded, existing, options.config);
   const resolved = resolveConfig(merged);
   const url = `http://127.0.0.1:${resolved.port}/`;
 
@@ -405,6 +436,96 @@ export async function uninstall(options: UninstallOptions = {}, deps: InstallDep
     if (!options.keepFiles) deps.fs.rm(paths.dir);
   }
   return { paths, deferred, viaSetup: false };
+}
+
+// --- instellingen aanpassen zonder opnieuw te installeren (`dafke-eid config`) ---
+
+export interface ConfigChange {
+  addOrigins?: readonly string[];
+  removeOrigins?: readonly string[];
+  addAuthOrigins?: readonly string[];
+  removeAuthOrigins?: readonly string[];
+}
+
+export interface ConfigureResult {
+  paths: InstallPaths;
+  /** Is het programma geïnstalleerd (staat het in de installatiemap)? */
+  installed: boolean;
+  /** Wat in config.json staat (na de wijziging). */
+  file: BridgeConfig;
+  /** Wat het programma gebruikt: config.json, aangevuld met ingebakken en standaardwaarden. */
+  effective: ResolvedConfig;
+  changed: boolean;
+  /** Na een wijziging: het programma werd herstart. */
+  restarted: boolean;
+  running: boolean;
+}
+
+const hasChange = (change: ConfigChange) =>
+  [change.addOrigins, change.removeOrigins, change.addAuthOrigins, change.removeAuthOrigins].some((l) => (l?.length ?? 0) > 0);
+
+function changeList(current: readonly string[], add: readonly string[] = [], remove: readonly string[] = []): string[] {
+  add.forEach(assertOriginPattern);
+  const removed = new Set(remove.map(originKey));
+  return unionOrigins(current, add).filter((o) => !removed.has(originKey(o)));
+}
+
+/** Herstart het geïnstalleerde programma (via de autostart) en wacht tot het antwoordt. */
+export async function restartInstalled(deps: InstallDeps, port: number): Promise<boolean> {
+  const paths = installPaths(deps);
+  if (deps.platform === "win32") {
+    await stopRunning(deps);
+    deps.spawnDetached("wscript.exe", ["//E:jscript", "//B", paths.autostart]);
+  } else if (deps.platform === "darwin") {
+    await deps.run("launchctl", ["kickstart", "-k", `gui/${deps.uid}/${LAUNCH_AGENT_LABEL}`]);
+  } else {
+    await deps.run("systemctl", ["--user", "restart", SYSTEMD_UNIT]);
+  }
+  for (let i = 0; i < 20; i++) {
+    if (await deps.isRunning(port)) return true;
+    await deps.sleep(500);
+  }
+  return false;
+}
+
+/**
+ * Toont of wijzigt de instellingen van het geïnstalleerde programma (config.json in de
+ * installatiemap). Websites toevoegen of weghalen laat de rest van de lijst staan. Na een wijziging
+ * wordt het programma herstart, zodat de nieuwe lijst meteen geldt.
+ */
+export async function configureInstalled(
+  change: ConfigChange = {},
+  embedded: BridgeConfig = {},
+  deps: InstallDeps = defaultInstallDeps(),
+): Promise<ConfigureResult> {
+  const paths = installPaths(deps);
+  const installed = deps.fs.exists(paths.exe);
+  const text = deps.fs.readFile(paths.config);
+  let file: BridgeConfig = {};
+  if (text !== undefined) {
+    try {
+      file = normalizeConfig(JSON.parse(text.replace(/^\uFEFF/, "")), paths.config);
+    } catch (error) {
+      if (EidError.is(error)) throw error;
+      throw new EidError("internal", `${paths.config}: geen geldige JSON`, { cause: error });
+    }
+  }
+  let effective = resolveConfig(file, embedded);
+  if (!hasChange(change)) {
+    return { paths, installed, file, effective, changed: false, restarted: false, running: await deps.isRunning(effective.port) };
+  }
+
+  const origins = changeList(effective.origins, change.addOrigins, change.removeOrigins);
+  if (origins.length === 0) throw new EidError("internal", "Er moet minstens één toegelaten website overblijven");
+  file = normalizeConfig({ ...file, origins, authOrigins: changeList(effective.authOrigins, change.addAuthOrigins, change.removeAuthOrigins) }, paths.config);
+  deps.fs.mkdir(paths.dir);
+  deps.fs.writeFile(paths.config, JSON.stringify(file, null, 2) + "\n");
+  if (deps.platform !== "win32") deps.fs.chmod(paths.config, 0o600);
+  effective = resolveConfig(file, embedded);
+
+  const restarted = installed;
+  const running = installed ? await restartInstalled(deps, effective.port) : await deps.isRunning(effective.port);
+  return { paths, installed, file, effective, changed: true, restarted, running };
 }
 
 /** Opent een adres in de standaardbrowser. */
