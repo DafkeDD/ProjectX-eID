@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
   install,
   installPaths,
+  mergeInstallConfig,
+  unionOrigins,
   linuxUnit,
   macLaunchAgent,
   macWebloc,
@@ -76,15 +78,33 @@ describe("installeren op Windows", () => {
     expect(spawned).toEqual([`wscript.exe //E:jscript //B ${paths.autostart}`]);
   });
 
-  it("behoudt bij een update de bestaande instellingen, tenzij nieuwe opgegeven worden", async () => {
+  it("behoudt bij een update de bestaande instellingen en voegt ingebakken websites toe; opgegeven lijsten vervangen", async () => {
     const { deps, files } = fakeDeps("win32");
     await install({ config: { origins: ["https://a.be"], port: 48000 } }, deps);
-    const update = await install({ embedded: { origins: ["https://ingebakken.be"] } }, deps);
+    const update = await install({ embedded: { origins: ["https://ingebakken.be"], port: 1234 } }, deps);
     expect(update.upgraded).toBe(true);
     expect(update.url).toBe("http://127.0.0.1:48000/");
-    expect(config(files, installPaths(deps).config)).toEqual({ origins: ["https://a.be"], port: 48000 });
+    expect(config(files, installPaths(deps).config)).toEqual({ origins: ["https://a.be", "https://ingebakken.be"], port: 48000 });
     await install({ config: { origins: ["https://b.be"] } }, deps);
     expect(config(files, installPaths(deps).config)).toEqual({ origins: ["https://b.be"], port: 48000 });
+  });
+
+  it("een nieuwe versie met extra 'aanmelden'-websites werkt meteen, ook met een oude config.json", async () => {
+    // Zo liep het mis: de oude installatie had alleen localhost:3000 in authOrigins, de nieuwe setup
+    // bakte Pasport (localhost:4000) in, maar de oude config.json won en aanmelden gaf auth-not-allowed.
+    const { deps, files } = fakeDeps("win32");
+    await install({ embedded: { authOrigins: ["http://localhost:3000"] } }, deps);
+    await install({ embedded: { origins: ["http://localhost:4000"], authOrigins: ["http://localhost:3000", "http://localhost:4000", "https://pasport.dafkedd.be"] } }, deps);
+    expect(config(files, installPaths(deps).config)).toEqual({
+      origins: ["http://localhost:4000"],
+      authOrigins: ["http://localhost:3000", "http://localhost:4000", "https://pasport.dafkedd.be"],
+    });
+  });
+
+  it("mergeInstallConfig: lijsten samenvoegen zonder dubbels, opgegeven lijst vervangt", () => {
+    expect(unionOrigins(["https://a.be", "https://B.be/"], ["https://b.be", "https://c.be"])).toEqual(["https://a.be", "https://B.be/", "https://c.be"]);
+    expect(mergeInstallConfig({ authOrigins: ["https://x.be"] }, { authOrigins: ["https://y.be"] }, { authOrigins: ["https://z.be"] })).toEqual({ authOrigins: ["https://z.be"] });
+    expect(mergeInstallConfig(undefined, { token: "t" }, undefined)).toEqual({ token: "t" });
   });
 
   it("gebruikt ingebakken instellingen bij een eerste installatie", async () => {

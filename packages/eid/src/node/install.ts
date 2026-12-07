@@ -262,12 +262,43 @@ export function hasSetupUninstaller(deps: Pick<InstallDeps, "platform" | "env" |
   return deps.platform === "win32" && deps.fs.exists(win32.join(installPaths(deps).dir, SETUP_UNINSTALLER));
 }
 
+/** Zelfde website, ongeacht hoofdletters of een slash op het einde. */
+const originKey = (origin: string) => origin.trim().toLowerCase().replace(/\/+$/, "");
+
+/** Lijsten samenvoegen zonder dubbels; de volgorde van de eerste lijst blijft. */
+export function unionOrigins(...lists: Array<readonly string[] | undefined>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const origin of lists.flatMap((l) => l ?? [])) {
+    if (seen.has(originKey(origin))) continue;
+    seen.add(originKey(origin));
+    out.push(origin);
+  }
+  return out;
+}
+
+/**
+ * Instellingen bij (her)installeren:
+ * - opgegeven op de opdrachtregel (`given`) wint altijd, ook voor de lijsten (vervangt ze);
+ * - anders wint de bestaande config.json van de ingebakken waarden (poort, token, testpagina);
+ * - maar de websites (`origins`, `authOrigins`) worden SAMENGEVOEGD: een nieuwe versie met extra
+ *   ingebakken websites werkt dan meteen, ook bij wie al een config.json had.
+ */
+export function mergeInstallConfig(embedded: BridgeConfig | undefined, existing: BridgeConfig | undefined, given: BridgeConfig | undefined): BridgeConfig {
+  const merged: BridgeConfig = { ...embedded, ...existing, ...given };
+  for (const key of ["origins", "authOrigins"] as const) {
+    if (given?.[key] !== undefined) continue;
+    if (existing?.[key] === undefined && embedded?.[key] === undefined) continue;
+    merged[key] = unionOrigins(existing?.[key], embedded?.[key]);
+  }
+  return normalizeConfig(merged, "instellingen");
+}
+
 export async function install(options: InstallOptions = {}, deps: InstallDeps = defaultInstallDeps()): Promise<InstallResult> {
   const paths = installPaths(deps);
   const upgraded = deps.fs.exists(paths.exe);
   const fromSetup = deps.platform === "win32" && (options.fromSetup ?? hasSetupUninstaller(deps));
 
-  // Instellingen: nieuw opgegeven > bestaande config.json > ingebakken.
   const existingText = upgraded ? deps.fs.readFile(paths.config) : undefined;
   let existing: BridgeConfig | undefined;
   try {
@@ -275,7 +306,7 @@ export async function install(options: InstallOptions = {}, deps: InstallDeps = 
   } catch {
     existing = undefined; // kapotte config.json: opnieuw beginnen met de nieuwe/ingebakken instellingen
   }
-  const merged = normalizeConfig({ ...options.embedded, ...existing, ...options.config }, "instellingen");
+  const merged = mergeInstallConfig(options.embedded, existing, options.config);
   const resolved = resolveConfig(merged);
   const url = `http://127.0.0.1:${resolved.port}/`;
 
