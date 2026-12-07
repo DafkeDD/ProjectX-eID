@@ -100,8 +100,10 @@ met toegelaten websites.
 
 ## In een andere repo gebruiken
 
-1. Installeer het pakket: `npm install @dafkedd/eid` (npmjs.com). Liever van GitHub Packages: zet
-   `@dafkedd:registry=https://npm.pkg.github.com` in `.npmrc`.
+1. Installeer het pakket uit zijn GitHub-release (zonder login, de repo is publiek):
+   `npm install https://github.com/DafkeDD/ProjectX-eID/releases/download/eid-v0.2.0/dafkedd-eid-0.2.0.tgz`.
+   De workflow `eID-pakket` maakt die release als `packages/eid` verandert op `main`; voor een nieuwe release
+   verhoog je eerst de versie in `packages/eid/package.json`.
 2. Kopieer `components/` en `lib/` (of alleen wat je nodig hebt) en zet `<EidSection />` op een pagina.
 3. Laat je website toe in de bridge: `npx dafke-eid serve --origin https://jouw-site.be`.
    Eindgebruikers installeren het programma `dafke-eid` (zie de docs van `@dafkedd/eid`).
