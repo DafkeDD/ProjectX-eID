@@ -23,6 +23,27 @@ npx dafke-eid --debug                           # toon methode/pad/status van el
 Origin-patronen: `https://app.voorbeeld.be` (exact), `http://localhost:*` (elke poort),
 `https://*.voorbeeld.be` (elk subdomein, niet het domein zelf). `*` alleen is nooit toegelaten.
 
+## Instellingen van het geïnstalleerde programma (`dafke-eid config`)
+
+Het geïnstalleerde programma bewaart zijn instellingen in `config.json` in de installatiemap
+(`%LOCALAPPDATA%\DafkeDD\eid` op Windows). Bekijken en aanpassen zonder opnieuw te installeren:
+
+```bash
+dafke-eid config                                             # toon websites, poort, token, testpagina
+dafke-eid config --add-auth-origin http://localhost:4000     # website mag aanmelden met PIN
+dafke-eid config --remove-origin https://oud.voorbeeld.be    # website mag niet meer lezen
+```
+
+`--add-origin`, `--remove-origin`, `--add-auth-origin` en `--remove-auth-origin` mogen meermaals of
+met komma's. De rest van de lijst blijft staan, en het programma herstart vanzelf zodat de wijziging
+meteen geldt. Minstens één website moet mogen lezen. `install --origin ...` vervangt daarentegen de
+hele lijst.
+
+Bij een update (nieuwe setup of `dafke-eid install` van een nieuwere versie) worden de websites die
+in het nieuwe programma zijn ingebakken **toegevoegd** aan `config.json`; wat er al stond blijft
+staan. Een ingebakken website die je met `config --remove-...` weghaalde, komt bij de volgende
+update dus terug.
+
 ## Protocol (v1)
 
 | Aanvraag | Antwoord |

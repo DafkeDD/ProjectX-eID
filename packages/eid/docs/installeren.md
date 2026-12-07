@@ -67,7 +67,8 @@ of surf naar **http://127.0.0.1:47820/**.
 | "De eID-lezer draait niet" | Open de testpagina. Werkt die niet, start het programma opnieuw (dubbelklik) |
 | "Sluit een kaartlezer aan" | Kijk of de lezer op de testpagina verschijnt. Zo niet: andere USB-poort, of controleer in Apparaatbeheer → Smartcardlezers |
 | "Steek je eID in" | Chip naar boven/in de lezer; op de testpagina moet "kaart" verschijnen |
-| De website staat niet toegelaten | Test het adres onder "Website testen" en vraag je IT-dienst om het toe te voegen |
+| De website staat niet toegelaten | Test het adres onder "Website testen" en vraag je IT-dienst om het toe te voegen (`dafke-eid config --add-origin <adres>`, of `--add-auth-origin` voor aanmelden met PIN) |
+| Aanmelden geeft "Er ging iets mis", de PIN is juist | De website mag de kaart lezen maar niet aanmelden. IT: `dafke-eid config --add-auth-origin <adres>` |
 
 Support vraagt soms het **logbestand**: `%LOCALAPPDATA%\DafkeDD\eid\dafke-eid.log` (Windows) of
 `~/Library/Application Support/DafkeDD/eid/dafke-eid.log` (macOS). Er staan geen persoonsgegevens in.

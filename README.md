@@ -119,6 +119,13 @@ PIN login and server-side token validation are also possible: see `packages/eid/
 | --- | --- | --- |
 | `NEXT_PUBLIC_EID_BRIDGE_URL` | `http://127.0.0.1:47820` | Bridge address |
 
+### Allowed websites on an installed PC
+
+`dafke-eid config` shows which websites the installed program allows. Add one without reinstalling,
+for example `dafke-eid config --add-auth-origin http://localhost:4000` (login with PIN) or
+`--add-origin` (reading only); the program restarts by itself. Updates add the websites baked into
+the new setup and keep the ones that were already there. See `packages/eid/docs/bridge.md`.
+
 ## Development
 
 ```bash

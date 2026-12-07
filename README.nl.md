@@ -120,6 +120,13 @@ Aanmelden met PIN en het token op de server controleren kan ook: zie `packages/e
 | --- | --- | --- |
 | `NEXT_PUBLIC_EID_BRIDGE_URL` | `http://127.0.0.1:47820` | Adres van de bridge |
 
+### Toegelaten websites op een geïnstalleerde pc
+
+`dafke-eid config` toont welke websites het geïnstalleerde programma toelaat. Eén toevoegen zonder
+opnieuw te installeren kan met bv. `dafke-eid config --add-auth-origin http://localhost:4000`
+(aanmelden met PIN) of `--add-origin` (alleen lezen); het programma herstart vanzelf. Een update
+voegt de websites uit de nieuwe setup toe en laat de bestaande staan. Zie `packages/eid/docs/bridge.md`.
+
 ## Ontwikkelen
 
 ```bash
