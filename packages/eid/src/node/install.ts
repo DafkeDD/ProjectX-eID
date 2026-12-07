@@ -18,9 +18,9 @@ import { spawn, execFile } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
-import { EidError } from "../core";
+import { assertOriginPattern, EidError } from "../core";
 import { VERSION } from "../version";
-import { normalizeConfig, resolveConfig, type BridgeConfig } from "./config";
+import { normalizeConfig, resolveConfig, type BridgeConfig, type ResolvedConfig } from "./config";
 import { appDir, exeName } from "./runtime";
 
 export const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -436,6 +436,96 @@ export async function uninstall(options: UninstallOptions = {}, deps: InstallDep
     if (!options.keepFiles) deps.fs.rm(paths.dir);
   }
   return { paths, deferred, viaSetup: false };
+}
+
+// --- instellingen aanpassen zonder opnieuw te installeren (`dafke-eid config`) ---
+
+export interface ConfigChange {
+  addOrigins?: readonly string[];
+  removeOrigins?: readonly string[];
+  addAuthOrigins?: readonly string[];
+  removeAuthOrigins?: readonly string[];
+}
+
+export interface ConfigureResult {
+  paths: InstallPaths;
+  /** Is het programma geïnstalleerd (staat het in de installatiemap)? */
+  installed: boolean;
+  /** Wat in config.json staat (na de wijziging). */
+  file: BridgeConfig;
+  /** Wat het programma gebruikt: config.json, aangevuld met ingebakken en standaardwaarden. */
+  effective: ResolvedConfig;
+  changed: boolean;
+  /** Na een wijziging: het programma werd herstart. */
+  restarted: boolean;
+  running: boolean;
+}
+
+const hasChange = (change: ConfigChange) =>
+  [change.addOrigins, change.removeOrigins, change.addAuthOrigins, change.removeAuthOrigins].some((l) => (l?.length ?? 0) > 0);
+
+function changeList(current: readonly string[], add: readonly string[] = [], remove: readonly string[] = []): string[] {
+  add.forEach(assertOriginPattern);
+  const removed = new Set(remove.map(originKey));
+  return unionOrigins(current, add).filter((o) => !removed.has(originKey(o)));
+}
+
+/** Herstart het geïnstalleerde programma (via de autostart) en wacht tot het antwoordt. */
+export async function restartInstalled(deps: InstallDeps, port: number): Promise<boolean> {
+  const paths = installPaths(deps);
+  if (deps.platform === "win32") {
+    await stopRunning(deps);
+    deps.spawnDetached("wscript.exe", ["//E:jscript", "//B", paths.autostart]);
+  } else if (deps.platform === "darwin") {
+    await deps.run("launchctl", ["kickstart", "-k", `gui/${deps.uid}/${LAUNCH_AGENT_LABEL}`]);
+  } else {
+    await deps.run("systemctl", ["--user", "restart", SYSTEMD_UNIT]);
+  }
+  for (let i = 0; i < 20; i++) {
+    if (await deps.isRunning(port)) return true;
+    await deps.sleep(500);
+  }
+  return false;
+}
+
+/**
+ * Toont of wijzigt de instellingen van het geïnstalleerde programma (config.json in de
+ * installatiemap). Websites toevoegen of weghalen laat de rest van de lijst staan. Na een wijziging
+ * wordt het programma herstart, zodat de nieuwe lijst meteen geldt.
+ */
+export async function configureInstalled(
+  change: ConfigChange = {},
+  embedded: BridgeConfig = {},
+  deps: InstallDeps = defaultInstallDeps(),
+): Promise<ConfigureResult> {
+  const paths = installPaths(deps);
+  const installed = deps.fs.exists(paths.exe);
+  const text = deps.fs.readFile(paths.config);
+  let file: BridgeConfig = {};
+  if (text !== undefined) {
+    try {
+      file = normalizeConfig(JSON.parse(text.replace(/^\uFEFF/, "")), paths.config);
+    } catch (error) {
+      if (EidError.is(error)) throw error;
+      throw new EidError("internal", `${paths.config}: geen geldige JSON`, { cause: error });
+    }
+  }
+  let effective = resolveConfig(file, embedded);
+  if (!hasChange(change)) {
+    return { paths, installed, file, effective, changed: false, restarted: false, running: await deps.isRunning(effective.port) };
+  }
+
+  const origins = changeList(effective.origins, change.addOrigins, change.removeOrigins);
+  if (origins.length === 0) throw new EidError("internal", "Er moet minstens één toegelaten website overblijven");
+  file = normalizeConfig({ ...file, origins, authOrigins: changeList(effective.authOrigins, change.addAuthOrigins, change.removeAuthOrigins) }, paths.config);
+  deps.fs.mkdir(paths.dir);
+  deps.fs.writeFile(paths.config, JSON.stringify(file, null, 2) + "\n");
+  if (deps.platform !== "win32") deps.fs.chmod(paths.config, 0o600);
+  effective = resolveConfig(file, embedded);
+
+  const restarted = installed;
+  const running = installed ? await restartInstalled(deps, effective.port) : await deps.isRunning(effective.port);
+  return { paths, installed, file, effective, changed: true, restarted, running };
 }
 
 /** Opent een adres in de standaardbrowser. */
