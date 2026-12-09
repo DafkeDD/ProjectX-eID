@@ -71,6 +71,10 @@ bash setup-server.sh --qa qa.dafkedd.be --acc acc.dafkedd.be --prod prod.dafkedd
 
 Let's Encrypt only uses the email address to warn you when a certificate is about to expire.
 
+**Behind another reverse proxy?** If a proxy in front of your server handles HTTPS itself and forwards plain
+HTTP to port 80 (for example Traefik or Nginx at your VPS provider), add `--tls-at-proxy`. Caddy then only
+serves HTTP and requests no certificates; the certificate lives on that proxy.
+
 ### 4. Address per environment
 
 Go to **Settings → Environments**, open `qa`, `acc` and `production` (or create them with

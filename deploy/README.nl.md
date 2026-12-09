@@ -71,6 +71,10 @@ bash setup-server.sh --qa qa.dafkedd.be --acc acc.dafkedd.be --prod prod.dafkedd
 
 Het e-mailadres gebruikt Let's Encrypt alleen om te waarschuwen als een certificaat dreigt te vervallen.
 
+**Achter een andere reverse proxy?** Staat er vóór je server een proxy die zelf HTTPS doet en gewoon HTTP
+naar poort 80 doorstuurt (bv. Traefik of Nginx bij je VPS-beheerder), voeg dan `--tls-at-proxy` toe. Caddy
+doet dan alleen HTTP en vraagt geen certificaten aan; het certificaat staat op die proxy.
+
 ### 4. Adres per omgeving
 
 Ga naar **Settings → Environments**, open `qa`, `acc` en `production` (of maak ze met
