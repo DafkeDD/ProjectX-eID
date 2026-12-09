@@ -51,7 +51,7 @@ runs:
         deadline=$(( $(date +%s) + WAIT * 60 ))
         last=""
         while [ "$(date +%s)" -lt "$deadline" ]; do
-          status=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0] | "\(.state)\t\(.description)"' || true)
+          status=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0] // empty | "\(.state)\t\(.description)"' || true)
           state=${status%%$'\t'*}
           if [ -n "$status" ] && [ "$status" != "$last" ]; then echo "server: ${status/$'\t'/: }"; last=$status; fi
           case "$state" in
