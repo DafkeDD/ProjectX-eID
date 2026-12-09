@@ -64,19 +64,22 @@ runs:
         exit 1
 
     - name: Controleren
+      # Alleen een waarschuwing: de server controleert zelf of de nieuwe versie gezond is (anders zet hij de
+      # vorige terug) en dat is de echte poort. Een firewall vóór de server (bv. GeoIP) kan de runners van
+      # GitHub tegenhouden terwijl de site voor gebruikers gewoon werkt.
       if: steps.deploy.outputs.skipped != 'true'
       shell: bash
       env:
         ENVIRONMENT: ${{ inputs.environment }}
         URL: ${{ inputs.url }}
       run: |
-        for i in $(seq 1 20); do
+        for i in $(seq 1 3); do
           if curl -fsS -o /dev/null --max-time 10 "$URL"; then
             echo "OK: $URL"
             echo "### $ENVIRONMENT: $URL" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          sleep 6
+          sleep 5
         done
-        echo "::error::$URL antwoordt niet na het uitrollen."
-        exit 1
+        echo "::warning::$URL antwoordt niet vanaf GitHub. De server meldde wel dat de nieuwe versie gezond draait; controleer de site zelf (een firewall kan GitHub tegenhouden)."
+        echo "### $ENVIRONMENT: $URL (niet bereikbaar vanaf GitHub, wel gezond op de server)" >> "$GITHUB_STEP_SUMMARY"
