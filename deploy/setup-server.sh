@@ -2,7 +2,10 @@
 # ProjectX: Debian-server eenmalig klaarzetten voor QA, ACC en productie (Docker + Caddy).
 # Uitvoeren als root (of met sudo). Mag je opnieuw uitvoeren: uitgerolde versies en het token blijven staan.
 #
-#   bash setup-server.sh --qa qa.dafkedd.be --acc acc.dafkedd.be --prod prod.dafkedd.be [--email jij@voorbeeld.be]
+#   bash setup-server.sh --qa qa.dafkedd.be --acc acc.dafkedd.be --prod prod.dafkedd.be [--email jij@voorbeeld.be] [--tls-at-proxy]
+#
+# --tls-at-proxy: er staat een reverse proxy vóór deze server die HTTPS (en het certificaat) zelf doet en
+# gewoon HTTP naar poort 80 doorstuurt. Caddy doet dan alleen HTTP en vraagt geen certificaten aan.
 #
 # Hoe uitrollen werkt: de server haalt zelf op (pull). GitHub hoeft niet bij de server te kunnen, dus geen
 # open SSH-poort nodig. De release-pipeline maakt per omgeving een "deployment" aan op GitHub; de dienst
@@ -16,7 +19,7 @@
 #   5. de dienst projectx-agent, met een GitHub-token dat alleen deployments mag lezen en bijwerken
 set -euo pipefail
 
-REPO="DafkeDD/ProjectX-eID" QA="" ACC="" PROD="" EMAIL=""
+REPO="DafkeDD/ProjectX-eID" QA="" ACC="" PROD="" EMAIL="" SCHEME=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) REPO="$2"; shift 2 ;;
@@ -24,6 +27,7 @@ while [ $# -gt 0 ]; do
     --acc) ACC="$2"; shift 2 ;;
     --prod) PROD="$2"; shift 2 ;;
     --email) EMAIL="$2"; shift 2 ;;
+    --tls-at-proxy) SCHEME="http://"; shift ;; # een proxy vóór de server doet HTTPS en stuurt HTTP naar poort 80
     --host|--ssh-port) shift 2 ;; # van de vorige versie (uitrollen via SSH), niet meer nodig
     *) echo "Onbekende optie: $1" >&2; exit 2 ;;
   esac
@@ -180,9 +184,9 @@ install -d -m 755 "$BASE/caddy"
   echo "# Beheerd door setup-server.sh: opnieuw uitvoeren overschrijft dit bestand."
   if [ -n "$EMAIL" ]; then printf '{\n\temail %s\n}\n\n' "$EMAIL"; fi
   printf '(common) {\n\tencode zstd gzip\n\theader {\n\t\tStrict-Transport-Security "max-age=31536000"\n\t\tX-Content-Type-Options nosniff\n\t\tReferrer-Policy strict-origin-when-cross-origin\n\t\t-Server\n\t}\n}\n\n'
-  printf '%s {\n\timport common\n\theader X-Robots-Tag "noindex, nofollow"\n\treverse_proxy projectx-qa:3000\n}\n\n' "$QA"
-  printf '%s {\n\timport common\n\theader X-Robots-Tag "noindex, nofollow"\n\treverse_proxy projectx-acc:3000\n}\n\n' "$ACC"
-  printf '%s {\n\timport common\n\treverse_proxy projectx-production:3000\n}\n' "$PROD"
+  printf '%s%s {\n\timport common\n\theader X-Robots-Tag "noindex, nofollow"\n\treverse_proxy projectx-qa:3000\n}\n\n' "$SCHEME" "$QA"
+  printf '%s%s {\n\timport common\n\theader X-Robots-Tag "noindex, nofollow"\n\treverse_proxy projectx-acc:3000\n}\n\n' "$SCHEME" "$ACC"
+  printf '%s%s {\n\timport common\n\treverse_proxy projectx-production:3000\n}\n' "$SCHEME" "$PROD"
 } > "$BASE/caddy/Caddyfile"
 cat > "$BASE/caddy/compose.yml" <<'COMPOSE'
 services:
