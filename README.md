@@ -24,6 +24,9 @@ npm run dev             # in a second terminal: http://localhost:3000
 No card reader at hand? Open http://localhost:3000/?mock=1 (virtual card, no bridge needed),
 or run `npm run eid:bridge:mock` for a virtual reader through the real bridge.
 
+The install scripts of `esbuild` and `koffi` are allowed in `allowScripts` in `package.json`, so newer npm
+versions no longer block them. Upgraded npm after an earlier install? Run `npm rebuild esbuild koffi` once.
+
 ## Reading from the command line
 
 | Command | What |
@@ -96,14 +99,19 @@ A code signing certificate is recommended for end users.
 
 ## Using it in another repo
 
-1. Install the package: `npm install @dafkedd/eid` (npmjs.com). From GitHub Packages instead: put
-   `@dafkedd:registry=https://npm.pkg.github.com` in `.npmrc`.
+1. Install the package from its GitHub release (no login needed, the repo is public):
+   `npm install https://github.com/DafkeDD/ProjectX-eID/releases/download/eid-v0.2.0/dafkedd-eid-0.2.0.tgz`.
+   The workflow `eID-pakket` makes that release when `packages/eid` changes on `main`; for a new release,
+   raise the version in `packages/eid/package.json` first.
 2. Copy `components/` and `lib/` (or just what you need) and put `<EidSection />` on a page.
 3. Allow your website in the bridge: `npx dafke-eid serve --origin https://your-site.be`.
    End users install the `dafke-eid` program (see the `@dafkedd/eid` docs).
 4. Claude Code: `npm install` puts a skill in `.claude/skills/dafkedd-eid/` that explains the whole
    package to Claude. Not there (pnpm, bun, `--ignore-scripts`)? Run `npx dafke-eid skill`.
    See [packages/eid/README.md](packages/eid/README.md#claude-code-skill).
+   Does npm say install scripts were blocked (`allowScripts`)? Run
+   `npm install-scripts approve @dafkedd/eid koffi --no-allow-scripts-pin`, then
+   `npm rebuild @dafkedd/eid koffi`. See [npm `allowScripts`](packages/eid/README.md#npm-allowscripts).
 
 PIN login and server-side token validation are also possible: see `packages/eid/docs/aan-de-slag.md` (in Dutch).
 
@@ -112,6 +120,13 @@ PIN login and server-side token validation are also possible: see `packages/eid/
 | Variable | Default | What |
 | --- | --- | --- |
 | `NEXT_PUBLIC_EID_BRIDGE_URL` | `http://127.0.0.1:47820` | Bridge address |
+
+### Allowed websites on an installed PC
+
+`dafke-eid config` shows which websites the installed program allows. Add one without reinstalling,
+for example `dafke-eid config --add-auth-origin http://localhost:4000` (login with PIN) or
+`--add-origin` (reading only); the program restarts by itself. Updates add the websites baked into
+the new setup and keep the ones that were already there. See `packages/eid/docs/bridge.md`.
 
 ## Development
 

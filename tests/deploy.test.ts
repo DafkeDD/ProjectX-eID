@@ -17,6 +17,17 @@ describe("uitrollen naar de eigen server", () => {
     expect(setup).toContain("read -rs TOKEN");
   });
 
+  it("laat de controle vanaf GitHub de uitrol niet tegenhouden (de server controleert zelf)", () => {
+    const check = action.slice(action.indexOf("- name: Controleren"));
+    expect(check).toContain("::warning::");
+    expect(check).not.toMatch(/exit 1/);
+  });
+
+  it("kan achter een proxy die HTTPS doet alleen HTTP serveren", () => {
+    expect(setup).toContain('--tls-at-proxy) SCHEME="http://"');
+    expect(setup.match(/"\$SCHEME" "\$(QA|ACC|PROD)"/g)?.length).toBe(3);
+  });
+
   it("maakt een deployment aan en wacht op het antwoord van de server", () => {
     expect(action).toContain('task: "deploy:server"');
     expect(action).toContain("deployments/$id/statuses");

@@ -3,11 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  configureInstalled,
   install,
   installPaths,
+  mergeInstallConfig,
+  unionOrigins,
   linuxUnit,
   macLaunchAgent,
   macWebloc,
+  restartInstalled,
   RUN_KEY,
   SETUP_UNINSTALLER,
   UNINSTALL_KEY,
@@ -76,15 +80,33 @@ describe("installeren op Windows", () => {
     expect(spawned).toEqual([`wscript.exe //E:jscript //B ${paths.autostart}`]);
   });
 
-  it("behoudt bij een update de bestaande instellingen, tenzij nieuwe opgegeven worden", async () => {
+  it("behoudt bij een update de bestaande instellingen en voegt ingebakken websites toe; opgegeven lijsten vervangen", async () => {
     const { deps, files } = fakeDeps("win32");
     await install({ config: { origins: ["https://a.be"], port: 48000 } }, deps);
-    const update = await install({ embedded: { origins: ["https://ingebakken.be"] } }, deps);
+    const update = await install({ embedded: { origins: ["https://ingebakken.be"], port: 1234 } }, deps);
     expect(update.upgraded).toBe(true);
     expect(update.url).toBe("http://127.0.0.1:48000/");
-    expect(config(files, installPaths(deps).config)).toEqual({ origins: ["https://a.be"], port: 48000 });
+    expect(config(files, installPaths(deps).config)).toEqual({ origins: ["https://a.be", "https://ingebakken.be"], port: 48000 });
     await install({ config: { origins: ["https://b.be"] } }, deps);
     expect(config(files, installPaths(deps).config)).toEqual({ origins: ["https://b.be"], port: 48000 });
+  });
+
+  it("een nieuwe versie met extra 'aanmelden'-websites werkt meteen, ook met een oude config.json", async () => {
+    // Zo liep het mis: de oude installatie had alleen localhost:3000 in authOrigins, de nieuwe setup
+    // bakte Pasport (localhost:4000) in, maar de oude config.json won en aanmelden gaf auth-not-allowed.
+    const { deps, files } = fakeDeps("win32");
+    await install({ embedded: { authOrigins: ["http://localhost:3000"] } }, deps);
+    await install({ embedded: { origins: ["http://localhost:4000"], authOrigins: ["http://localhost:3000", "http://localhost:4000", "https://pasport.dafkedd.be"] } }, deps);
+    expect(config(files, installPaths(deps).config)).toEqual({
+      origins: ["http://localhost:4000"],
+      authOrigins: ["http://localhost:3000", "http://localhost:4000", "https://pasport.dafkedd.be"],
+    });
+  });
+
+  it("mergeInstallConfig: lijsten samenvoegen zonder dubbels, opgegeven lijst vervangt", () => {
+    expect(unionOrigins(["https://a.be", "https://B.be/"], ["https://b.be", "https://c.be"])).toEqual(["https://a.be", "https://B.be/", "https://c.be"]);
+    expect(mergeInstallConfig({ authOrigins: ["https://x.be"] }, { authOrigins: ["https://y.be"] }, { authOrigins: ["https://z.be"] })).toEqual({ authOrigins: ["https://z.be"] });
+    expect(mergeInstallConfig(undefined, { token: "t" }, undefined)).toEqual({ token: "t" });
   });
 
   it("gebruikt ingebakken instellingen bij een eerste installatie", async () => {
@@ -225,5 +247,104 @@ describe("JScript-starter", () => {
     const { deps } = fakeDeps("win32");
     await install({}, deps);
     expect(existsSync(installPaths(deps).config)).toBe(false);
+  });
+});
+
+describe("instellingen aanpassen (dafke-eid config)", () => {
+  const start = (deps: InstallDeps, files: Map<string, string>, content: object) => {
+    const paths = installPaths(deps);
+    files.set(paths.exe, "programma");
+    files.set(paths.config, JSON.stringify(content));
+    return paths;
+  };
+
+  it("toont de instellingen zonder iets te schrijven of te herstarten", async () => {
+    const { deps, files, runs, spawned } = fakeDeps("win32");
+    const paths = start(deps, files, { origins: ["https://a.be"], port: 48000 });
+    const result = await configureInstalled({}, { authOrigins: ["https://ingebakken.be"] }, deps);
+    expect(result).toMatchObject({ installed: true, changed: false, restarted: false, running: true });
+    expect(result.effective.origins).toEqual(["https://a.be"]);
+    expect(result.effective.authOrigins).toEqual(["https://ingebakken.be"]);
+    expect(result.effective.port).toBe(48000);
+    expect(files.get(paths.config)).toBe(JSON.stringify({ origins: ["https://a.be"], port: 48000 }));
+    expect(runs).toEqual([]);
+    expect(spawned).toEqual([]);
+  });
+
+  it("voegt een website toe, laat de rest staan en herstart op Windows", async () => {
+    const { deps, files, runs, spawned } = fakeDeps("win32");
+    const paths = start(deps, files, { origins: ["https://a.be"], authOrigins: ["http://localhost:3000"], port: 48000 });
+    const result = await configureInstalled({ addAuthOrigins: ["http://localhost:4000", "http://LOCALHOST:3000"] }, {}, deps);
+    expect(config(files, paths.config)).toEqual({
+      origins: ["https://a.be"],
+      authOrigins: ["http://localhost:3000", "http://localhost:4000"],
+      port: 48000,
+    });
+    expect(result).toMatchObject({ changed: true, restarted: true, running: true });
+    expect(runs.some((r) => r.startsWith("taskkill"))).toBe(true);
+    expect(spawned).toEqual([`wscript.exe //E:jscript //B ${paths.autostart}`]);
+  });
+
+  it("neemt ingebakken websites mee als config.json ze nog niet had", async () => {
+    const { deps, files } = fakeDeps("win32");
+    const paths = start(deps, files, {});
+    await configureInstalled({ removeOrigins: ["https://b.be"] }, { origins: ["https://a.be", "https://b.be"] }, deps);
+    expect(config(files, paths.config).origins).toEqual(["https://a.be"]);
+  });
+
+  it("haalt een website weg, ongeacht hoofdletters of slash", async () => {
+    const { deps, files } = fakeDeps("darwin");
+    const paths = start(deps, files, { origins: ["https://a.be", "https://b.be"], authOrigins: ["https://b.be"] });
+    await configureInstalled({ removeOrigins: ["HTTPS://B.BE/"], removeAuthOrigins: ["https://b.be"] }, {}, deps);
+    expect(config(files, paths.config)).toEqual({ origins: ["https://a.be"], authOrigins: [] });
+  });
+
+  it("herstart via launchctl op macOS en systemctl op Linux, en zet config.json op 0600", async () => {
+    for (const [platform, expected] of [
+      ["darwin", "launchctl kickstart -k gui/501/"],
+      ["linux", "systemctl --user restart"],
+    ] as const) {
+      const { deps, files, runs } = fakeDeps(platform);
+      const chmods: string[] = [];
+      deps.fs.chmod = (p, mode) => chmods.push(`${p} ${mode.toString(8)}`);
+      const paths = start(deps, files, { origins: ["https://a.be"] });
+      await configureInstalled({ addOrigins: ["https://b.be"] }, {}, deps);
+      expect(runs.some((r) => r.startsWith(expected))).toBe(true);
+      expect(chmods).toEqual([`${paths.config} 600`]);
+    }
+  });
+
+  it("herstart niet als het programma niet geïnstalleerd is", async () => {
+    const { deps, files, runs, spawned } = fakeDeps("win32", { running: false });
+    const paths = installPaths(deps);
+    const result = await configureInstalled({ addOrigins: ["https://b.be"] }, { origins: ["https://a.be"] }, deps);
+    expect(result).toMatchObject({ installed: false, changed: true, restarted: false, running: false });
+    expect(config(files, paths.config).origins).toEqual(["https://a.be", "https://b.be"]);
+    expect(runs).toEqual([]);
+    expect(spawned).toEqual([]);
+  });
+
+  it("weigert een ongeldig patroon of een lege lijst om te lezen", async () => {
+    const { deps, files } = fakeDeps("win32");
+    const paths = start(deps, files, { origins: ["https://a.be"] });
+    await expect(configureInstalled({ addOrigins: ["*"] }, {}, deps)).rejects.toThrow(/Ongeldig origin-patroon/);
+    await expect(configureInstalled({ removeOrigins: ["https://a.be"] }, {}, deps)).rejects.toThrow(/minstens één/);
+    expect(config(files, paths.config)).toEqual({ origins: ["https://a.be"] });
+  });
+
+  it("meldt een kapotte config.json", async () => {
+    const { deps, files } = fakeDeps("win32");
+    files.set(installPaths(deps).config, "{kapot");
+    await expect(configureInstalled({}, {}, deps)).rejects.toThrow(/geen geldige JSON/);
+  });
+
+  it("restartInstalled geeft false als het programma niet terugkomt", async () => {
+    const { deps } = fakeDeps("linux", { running: false });
+    let slept = 0;
+    deps.sleep = async () => {
+      slept++;
+    };
+    expect(await restartInstalled(deps, 47820)).toBe(false);
+    expect(slept).toBe(20);
   });
 });

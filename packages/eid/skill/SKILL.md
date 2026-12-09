@@ -136,6 +136,12 @@ values baked into the program → defaults.
   `installer/eid-installer.json` in the ProjectX-eID repo (`npm run build:installer`, or via the
   release pipeline). A different website must either be added there and get a new setup, or be set
   per PC via `config.json` / `DAFKE_EID_ORIGINS`.
+- On a PC with the program installed, `dafke-eid config` shows the active settings;
+  `dafke-eid config --add-auth-origin <origin>` (also `--add-origin`, `--remove-origin`,
+  `--remove-auth-origin`) changes `config.json` without touching the rest of the list and restarts
+  the program. A `403 auth-not-allowed` during login means the site is missing from `authOrigins`.
+- On an update, origins baked into the new program are added to the existing `config.json`
+  (nothing is dropped); a baked origin removed by hand comes back on the next update.
 - Never bake a `token` into a downloadable program or setup: it is not secret there. If a token is
   needed, hand it out per PC (silent install `/TOKEN=...`) and pass it to `<EidProvider token>`.
 

@@ -1,12 +1,17 @@
 {
-  "$comment": "Instellingen die in het eID-programma (dafke-eid) en de Windows-setup worden ingebakken: de websites die het programma mogen gebruiken (lokaal, QA, ACC en productie). Geen token: wat in een programma zit, is niet geheim (zie README).",
+  "$comment": "Instellingen die in het eID-programma (dafke-eid) en de Windows-setup worden ingebakken: de websites die het programma mogen gebruiken (lokaal, QA, ACC, productie en ProjectX-Pasport), en in authOrigins de websites die mogen aanmelden met PIN (Pasport, lokaal op poort 4000 en online). Geen token: wat in een programma zit, is niet geheim (zie README).",
   "origins": [
     "http://localhost:3000",
+    "http://localhost:4000",
     "https://qa.dafkedd.be",
     "https://acc.dafkedd.be",
-    "https://prod.dafkedd.be"
+    "https://prod.dafkedd.be",
+    "https://pasport.dafkedd.be"
   ],
-  "authOrigins": [],
+  "authOrigins": [
+    "http://localhost:4000",
+    "https://pasport.dafkedd.be"
+  ],
   "testpage": true,
   "setupName": "projectx-eid-setup"
 }

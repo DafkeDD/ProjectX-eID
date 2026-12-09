@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { EidError } from "../../src/core";
 import { createSampleCard } from "../../src/mock";
 import { maskWord, MOCK_READER_NAME, runCli } from "../../src/node/cli";
 import { createEidReader, MockPcscBackend } from "../../src/node";
@@ -290,5 +291,89 @@ describe("dafke-eid install / uninstall / test / dubbelklikken", () => {
     expect(res.status).toBe(404);
     await result.server!.stop();
     expect((await import("node:fs")).readFileSync(`${dir}/x.log`, "utf8")).toContain("gestart op");
+  });
+});
+
+describe("dafke-eid config", () => {
+  const paths = { dir: "/x", exe: "/x/dafke-eid", config: "/x/config.json", log: "", autostart: "", shortcut: "" };
+  const effective = {
+    origins: ["https://a.be"],
+    authOrigins: ["http://localhost:3000", "http://localhost:4000"],
+    port: 47820,
+    token: undefined,
+    testpage: true,
+  };
+  function system(result: object = {}) {
+    const calls: string[] = [];
+    const sys = {
+      isSea: () => false,
+      runningInstalled: () => false,
+      appDir: () => "/x",
+      embedded: () => ({ origins: ["https://ingebakken.be"] }),
+      install: async () => ({ paths, fromSetup: false, url: "", running: true, upgraded: false }),
+      uninstall: async () => ({ paths, deferred: false, viaSetup: false }),
+      isRunning: async () => true,
+      openUrl: () => {},
+      configure: async (change: object, embedded: object) => {
+        calls.push(`configure ${JSON.stringify(change)} ${JSON.stringify(embedded)}`);
+        return { paths, installed: true, file: {}, effective, changed: false, restarted: false, running: true, ...result };
+      },
+    } as unknown as import("../../src/node/cli").SystemDeps;
+    return { sys, calls };
+  }
+  const reader = { createReader: async () => createEidReader({ backend: new MockPcscBackend() }) };
+
+  it("toont de instellingen", async () => {
+    const { sys, calls } = system();
+    const result = await runCli(["config"], { ...reader, system: sys }, {});
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("/x/config.json");
+    expect(result.stdout).toContain("http://localhost:3000, http://localhost:4000");
+    expect(result.stdout).toMatch(/Programma:\s+draait/);
+    expect(calls).toEqual([
+      'configure {"addOrigins":[],"removeOrigins":[],"addAuthOrigins":[],"removeAuthOrigins":[]} {"origins":["https://ingebakken.be"]}',
+    ]);
+  });
+
+  it("geeft toevoegen en weghalen door, ook met komma's", async () => {
+    const { sys, calls } = system({ changed: true, restarted: true });
+    const result = await runCli(
+      ["config", "--add-auth-origin", "http://localhost:4000,https://b.be", "--remove-origin", "https://c.be"],
+      { ...reader, system: sys },
+      {},
+    );
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("Instellingen aangepast.");
+    expect(result.stdout).toContain("herstart, draait");
+    expect(calls[0]).toContain('"addAuthOrigins":["http://localhost:4000","https://b.be"]');
+    expect(calls[0]).toContain('"removeOrigins":["https://c.be"]');
+  });
+
+  it("meldt als het programma na het herstarten niet antwoordt", async () => {
+    const { sys } = system({ changed: true, restarted: true, running: false });
+    const result = await runCli(["config", "--add-origin", "https://b.be"], { ...reader, system: sys }, {});
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("antwoordt (nog) niet");
+  });
+
+  it("weigert --origin zonder add/remove en een ontbrekend patroon", async () => {
+    const { sys, calls } = system();
+    const plain = await runCli(["config", "--origin", "https://b.be"], { ...reader, system: sys }, {});
+    expect(plain.code).toBe(1);
+    expect(plain.stderr).toContain("--add-origin");
+    const missing = await runCli(["config", "--add-origin"], { ...reader, system: sys }, {});
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toContain("verwacht een patroon");
+    expect(calls).toEqual([]);
+  });
+
+  it("toont een fout van configure netjes", async () => {
+    const { sys } = system();
+    (sys as { configure: unknown }).configure = async () => {
+      throw new EidError("internal", "Er moet minstens één toegelaten website overblijven");
+    };
+    const result = await runCli(["config", "--remove-origin", "https://a.be"], { ...reader, system: sys }, {});
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain("minstens één");
   });
 });
