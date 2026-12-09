@@ -52,8 +52,9 @@ everything fits together (reading, PIN login, the bridge, allowed websites, the 
 `npm install @dafkedd/eid` places it in your project as `.claude/skills/dafkedd-eid/SKILL.md`;
 commit it so the whole team has it.
 
-The postinstall is best effort: it does not run with pnpm 10+, bun or `--ignore-scripts`, and is
-skipped in CI (`CI=true`) and for global installs. In those cases, or after an upgrade, run:
+The postinstall is best effort: it does not run with pnpm 10+, bun or `--ignore-scripts`, is blocked
+by newer npm versions until you allow it (see below), and is skipped in CI (`CI=true`) and for global
+installs. In those cases, or after an upgrade, run:
 
 ```bash
 npx dafke-eid skill            # current folder; --dir <path> for another one
@@ -62,6 +63,26 @@ npx dafke-eid skill            # current folder; --dir <path> for another one
 A placed skill carries a `<!-- @dafkedd/eid <version> … -->` line and is updated on upgrades. Remove
 that line to keep your own edits (only `--force` overwrites it then). `DAFKE_EID_SKILL=0` turns the
 postinstall off. Details (Dutch): [docs/claude-skill.md](docs/claude-skill.md).
+
+### npm `allowScripts`
+
+Newer npm versions block install scripts of dependencies unless they are listed in `allowScripts` in
+your `package.json`. `npm install @dafkedd/eid` then warns about two packages:
+
+| Package | Script | If blocked |
+| --- | --- | --- |
+| `@dafkedd/eid` | Places the Claude skill | No skill; everything else works. `npx dafke-eid skill` does the same |
+| `koffi` (PC/SC, card reader) | Looks for the prebuilt binary, builds it if there is none | On Windows, macOS, Linux and BSD the binary comes from a separate package (`@koromix/koffi-<platform>`), so the reader still works. Only an unusual platform without a binary needs the script |
+
+Allow both (this writes `allowScripts` to your `package.json`; commit it):
+
+```bash
+npm install-scripts approve @dafkedd/eid koffi --no-allow-scripts-pin
+npm rebuild @dafkedd/eid koffi   # run the scripts now
+```
+
+Without `--no-allow-scripts-pin`, npm writes `package@version` and every upgrade is blocked again.
+Don't want the skill? Use `npm install-scripts deny @dafkedd/eid` (`"@dafkedd/eid": false`).
 
 Five-minute quick start (Next.js + NestJS, Dutch): https://github.com/DafkeDD/ProjectX-eID/blob/main/packages/eid/docs/aan-de-slag.md
 

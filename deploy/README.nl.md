@@ -22,7 +22,8 @@ of beperkt zijn tot een paar IP-adressen.
 3. De dienst `projectx-agent` op de server kijkt elke 20 seconden of er een nieuwe deployment is, haalt het
    image op, start het en meldt `success` of `failure` terug. Wordt de nieuwe versie niet gezond, dan
    zet de server de vorige terug.
-4. De pipeline ziet het antwoord en controleert daarna het adres van de omgeving.
+4. De pipeline ziet het antwoord en probeert daarna het adres van de omgeving. Kan GitHub er niet bij (bv.
+   een GeoIP-firewall vóór de server), dan is dat alleen een waarschuwing: de gezondheidscheck van de server beslist.
 
 De agent gebruikt een GitHub-token dat alleen deployments van deze repo mag lezen en bijwerken, en voert
 alleen deployments uit die de pipeline zelf (`github-actions[bot]`) aanmaakte.
@@ -70,6 +71,10 @@ bash setup-server.sh --qa qa.dafkedd.be --acc acc.dafkedd.be --prod prod.dafkedd
 ```
 
 Het e-mailadres gebruikt Let's Encrypt alleen om te waarschuwen als een certificaat dreigt te vervallen.
+
+**Achter een andere reverse proxy?** Staat er vóór je server een proxy die zelf HTTPS doet en gewoon HTTP
+naar poort 80 doorstuurt (bv. Traefik of Nginx bij je VPS-beheerder), voeg dan `--tls-at-proxy` toe. Caddy
+doet dan alleen HTTP en vraagt geen certificaten aan; het certificaat staat op die proxy.
 
 ### 4. Adres per omgeving
 

@@ -22,7 +22,8 @@ to a few IP addresses.
 3. The `projectx-agent` service on the server checks for a new deployment every 20 seconds, pulls the
    image, starts it and reports `success` or `failure` back. If the new version does not become healthy,
    the server puts the previous one back.
-4. The pipeline sees the answer and then checks the environment's address.
+4. The pipeline sees the answer and then tries the environment's address. If GitHub cannot reach it (for
+   example a GeoIP firewall in front of the server), that is only a warning: the server's own health check decides.
 
 The agent uses a GitHub token that can only read and update this repo's deployments, and it only runs
 deployments created by the pipeline itself (`github-actions[bot]`).
@@ -70,6 +71,10 @@ bash setup-server.sh --qa qa.dafkedd.be --acc acc.dafkedd.be --prod prod.dafkedd
 ```
 
 Let's Encrypt only uses the email address to warn you when a certificate is about to expire.
+
+**Behind another reverse proxy?** If a proxy in front of your server handles HTTPS itself and forwards plain
+HTTP to port 80 (for example Traefik or Nginx at your VPS provider), add `--tls-at-proxy`. Caddy then only
+serves HTTP and requests no certificates; the certificate lives on that proxy.
 
 ### 4. Address per environment
 

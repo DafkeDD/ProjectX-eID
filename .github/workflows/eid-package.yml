@@ -1,0 +1,70 @@
+name: eID-pakket
+
+# Maakt van @dafkedd/eid een .tgz en zet die in een eigen GitHub-release `eid-v<versie>`, los van de
+# website-release (release.yml). Andere projecten (bv. ProjectX-Pasport) installeren het pakket dan met:
+#   npm install https://github.com/DafkeDD/ProjectX-eID/releases/download/eid-v<versie>/dafkedd-eid-<versie>.tgz
+# De repo is publiek, dus daar is geen login of token voor nodig.
+# Bestaat release eid-v<versie> al, dan gebeurt er niets: verhoog eerst de versie in packages/eid/package.json.
+
+on:
+  push:
+    branches: [main]
+    paths: ['packages/eid/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: eid-package
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Pakket
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Versie lezen
+        id: version
+        run: |
+          version=$(node -p "require('./packages/eid/package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/eid-v$version" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Release eid-v$version bestaat al: verhoog de versie in packages/eid/package.json."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Bouwen en testen
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          npm ci
+          npm run build:eid
+          npm test -w @dafkedd/eid
+      - name: Pakket maken
+        if: steps.version.outputs.exists == 'false'
+        working-directory: packages/eid
+        run: |
+          npm pack
+          sha256sum "dafkedd-eid-${{ steps.version.outputs.version }}.tgz" > "dafkedd-eid-${{ steps.version.outputs.version }}.tgz.sha256"
+      - name: Release maken
+        if: steps.version.outputs.exists == 'false'
+        working-directory: packages/eid
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          url="https://github.com/${{ github.repository }}/releases/download/eid-v$v/dafkedd-eid-$v.tgz"
+          gh release create "eid-v$v" "dafkedd-eid-$v.tgz" "dafkedd-eid-$v.tgz.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "@dafkedd/eid $v" \
+            --latest=false \
+            --notes "Installeren: \`npm install $url\`"

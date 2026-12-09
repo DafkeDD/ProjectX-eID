@@ -13,6 +13,15 @@ describe("readInstallerConfig", () => {
     expect(config.setupName).toBe("projectx-eid-setup");
   });
 
+  it("laat ProjectX-Pasport lezen en aanmelden met PIN (lokaal en online)", () => {
+    const raw = JSON.parse(readFileSync(new URL("../installer/eid-installer.json", import.meta.url), "utf8"));
+    const config = readInstallerConfig(raw);
+    for (const origin of ["http://localhost:4000", "https://pasport.dafkedd.be"]) {
+      expect(config.origins).toContain(origin);
+      expect(config.authOrigins).toContain(origin);
+    }
+  });
+
   it("weigert een token (niet geheim in een setup)", () => {
     expect(() => readInstallerConfig({ ...base, token: "geheim" })).toThrow(/token/);
   });
