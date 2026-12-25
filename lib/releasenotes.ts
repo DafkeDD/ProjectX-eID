@@ -13,6 +13,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.1.3",
+    date: "2026-12-26",
+    nl: ["De testomgevingen van ProjectX-Pasport (pasport-qa.dafkedd.be en pasport-acc.dafkedd.be) mogen je eID lezen en je laten aanmelden met PIN."],
+    fr: ["Les environnements de test de ProjectX-Pasport (pasport-qa.dafkedd.be et pasport-acc.dafkedd.be) peuvent lire votre eID et vous connecter avec votre code PIN."],
+  },
+  {
     version: "0.1.2",
     date: "2026-12-03",
     nl: ["Nieuwe downloadpagina met de laatste versie van het eID-programma en de releasenotes in het Nederlands en het Frans."],
