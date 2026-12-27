@@ -5,6 +5,7 @@
 //! en de websites die op deze pc voor toestellen zijn toegelaten (`origins`). NOOIT loggen of
 //! bewaren, ook geen bestandsnamen (daar kan een patiënt in staan).
 
+mod explorer;
 mod folder;
 mod measurement;
 mod serial;
@@ -241,14 +242,19 @@ fn message(device: &str, model: Model, data: &[u8], file: Option<&str>, simulate
         "device": device, "receivedAt": now_iso(), "simulated": simulated, "file": file,
         "text": decode(data), "data": base64(data),
     });
-    if model == Model::Tonoref {
+    add_values(&mut json, model, data, file.is_some());
+    // Nagebootste metingen horen nooit in een dossier. Bestanden uit een map volgen in #33.
+    DeviceEvent::Message { json: Arc::new(json), shared: !simulated && file.is_none() }
+}
+
+/// Van een bekend toestel: de waarden (`measurement`), of waarom ze geweigerd zijn (`problem`).
+fn add_values(json: &mut Value, model: Model, data: &[u8], from_file: bool) {
+    if model == Model::Tonoref && !from_file {
         match tonoref::parse(data) {
             Ok(measurement) => json["measurement"] = measurement.to_json(),
             Err(problem) => json["problem"] = problem.into(),
         }
     }
-    // Nagebootste metingen horen nooit in een dossier. Bestanden uit een map volgen in #33.
-    DeviceEvent::Message { json: Arc::new(json), shared: !simulated && file.is_none() }
 }
 
 /// Toestellen sturen ASCII, UTF-8, UTF-16 met BOM (XML van Nidek) of een oudere westerse tekenset.
@@ -395,6 +401,41 @@ impl Devices {
         let serial = list.iter().filter(|r| matches!(r.device.source, Source::Serial(_)));
         let devices = serial.map(|r| json!({ "name": r.device.name, "connected": lock(&r.link.state).is_ok() }));
         json!({ "devices": devices.collect::<Vec<_>>() })
+    }
+
+    /// De map van een ingesteld toestel, met wat nodig is om er een bestand als meting uit door te geven.
+    fn folder(&self, name: &str) -> Result<(PathBuf, Arc<Link>)> {
+        let running = lock(&self.running);
+        let found = running.iter().find(|r| r.device.name == name);
+        match found.map(|r| (&r.device.source, &r.link)) {
+            Some((Source::Folder(folder), link)) => Ok((folder.path.clone(), link.clone())),
+            _ => Err(EidError::new("bad-request", format!("Geen map met de naam {name}"))),
+        }
+    }
+
+    pub fn browse(&self, path: &str) -> Result<Value> {
+        explorer::browse(path)
+    }
+
+    /// De bestanden in de map van dit toestel.
+    pub fn files(&self, device: &str) -> Result<Value> {
+        explorer::files(&self.folder(device)?.0)
+    }
+
+    pub fn view_file(&self, device: &str, file: &str) -> Result<Value> {
+        let (path, link) = self.folder(device)?;
+        explorer::view(&path, file, link.model)
+    }
+
+    /// Geeft een bestand dat er al stond alsnog door als meting.
+    pub fn fetch_file(&self, device: &str, file: &str) -> Result<()> {
+        let (path, link) = self.folder(device)?;
+        link.message(&explorer::read(&path, file)?, Some(file));
+        Ok(())
+    }
+
+    pub fn open_folder(&self, device: &str) -> Result<()> {
+        explorer::open(&self.folder(device)?.0)
     }
 
     /// Bootst een meting na, om te testen zonder toestel.

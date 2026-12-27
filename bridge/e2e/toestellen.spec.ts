@@ -1,7 +1,7 @@
 /** De toestellenpagina, in het echte programma, met een nagebootste seriële kabel en een echte map. */
 import { expect, test as base, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -18,7 +18,10 @@ class Programma {
   async start(): Promise<void> {
     if (!existsSync(EXE)) throw new Error(`${EXE} ontbreekt. Draai "npm run test:toestellen" in de hoofdmap.`);
     const args = ["serve", "--mock", "--port", "0", "--origin", "https://app.voorbeeld.be", "--config", join(this.dir, "config.json"), ...this.extra];
-    const child = spawn(EXE, args, { stdio: ["ignore", "pipe", "pipe"] });
+    // Een nagebootste `xdg-open` schrijft op wat er geopend wordt.
+    const env = { ...process.env };
+    if (process.platform === "linux") env["PATH"] = `${join(this.dir, "bin")}:${env["PATH"]}`;
+    const child = spawn(EXE, args, { stdio: ["ignore", "pipe", "pipe"], env });
     this.child = child;
     this.url = await new Promise((done, fail) => {
       let text = "";
@@ -180,11 +183,11 @@ test("nabootsen werkt zonder toestel en is duidelijk gemerkt; wissen maakt leeg"
 
 test("alleen de eigen pagina mag toestellen zien of instellen", async ({ request, programma }) => {
   const json = { "Content-Type": "application/json" };
-  const paden = ["devices", "devices/ports", "devices/events"].map((p) => `${programma.url}/v1/test/${p}`);
+  const paden = ["devices", "devices/ports", "devices/events", "devices/browse", "devices/files?device=x", "devices/file?device=x&file=y"].map((p) => `${programma.url}/v1/test/${p}`);
   const anderen: Record<string, string>[] = [{ Origin: "https://app.voorbeeld.be" }, { Origin: "https://evil.be" }, { "Sec-Fetch-Site": "cross-site" }, {}];
   for (const headers of anderen) {
     for (const pad of paden) expect((await request.get(pad, { headers })).status()).toBe(403);
-    for (const pad of [paden[0]!, `${paden[0]}/simulate`]) {
+    for (const pad of [paden[0]!, ...["simulate", "fetch", "open"].map((p) => `${paden[0]}/${p}`)]) {
       expect((await request.post(pad, { headers: { ...headers, ...json }, data: "{}" })).status()).toBe(403);
     }
   }
@@ -297,4 +300,104 @@ test("websites toelaten, weigeren en weer verwijderen", async ({ page, request, 
   await expect(page.getByText("Nog geen websites")).toBeVisible();
   await expect(toestel(page, "Map")).toBeVisible();
   expect(await status()).toBe(403);
+});
+
+test("verkenner: een map kiezen zonder een pad te typen", async ({ page, programma }) => {
+  mkdirSync(join(programma.dir, "praktijk", "metingen"), { recursive: true });
+  await open(page, programma);
+  await page.getByLabel("Naam").fill("Tonoref XML");
+  await page.getByLabel("Verbinding").selectOption("Map met bestanden");
+  await page.getByRole("button", { name: "Bladeren…" }).click();
+  const verkenner = page.getByRole("dialog", { name: "Kies een map" });
+  const mappen = verkenner.getByRole("list", { name: "Mappen" });
+
+  // Zonder pad: de schijven. Daar valt nog niets te kiezen.
+  await expect(verkenner.getByRole("button", { name: "Deze map kiezen" })).toBeDisabled();
+  await expect(verkenner.getByRole("button", { name: "Map hoger" })).toBeDisabled();
+  await expect(mappen.getByRole("button").first()).toBeVisible();
+  // De tijdelijke map van deze test ligt diep; er rechtstreeks heen kan ook (bv. een netwerkmap).
+  await verkenner.getByLabel("Pad").fill(join(programma.dir, "bestaat-niet"));
+  await verkenner.getByRole("button", { name: "Ga" }).click();
+  await expect(verkenner.getByRole("alert")).toContainText("bestaat niet");
+  await verkenner.getByLabel("Pad").fill(programma.dir);
+  await verkenner.getByRole("button", { name: "Ga" }).click();
+  await mappen.getByRole("button", { name: "praktijk" }).click();
+  await mappen.getByRole("button", { name: "metingen" }).click();
+  await expect(verkenner).toContainText("Geen mappen hierin.");
+  await verkenner.getByRole("button", { name: "Map hoger" }).click();
+  await expect(verkenner.getByLabel("Pad")).toHaveValue(join(programma.dir, "praktijk"));
+  await verkenner.getByRole("button", { name: "Annuleren" }).click();
+  await expect(verkenner).toBeHidden();
+  await expect(page.getByLabel("Volledig pad van de map")).toHaveValue("");
+
+  await page.getByLabel("Volledig pad van de map").fill(join(programma.dir, "praktijk"));
+  await page.getByRole("button", { name: "Bladeren…" }).click();
+  await mappen.getByRole("button", { name: "metingen" }).click();
+  await expect(verkenner.getByLabel("Pad")).toHaveValue(join(programma.dir, "praktijk", "metingen"));
+  await verkenner.getByRole("button", { name: "Deze map kiezen" }).click();
+  await page.getByRole("button", { name: "Toevoegen", exact: true }).click();
+  await expect(toestel(page, "Tonoref XML").locator(".badge")).toHaveText("verbonden");
+  await expect(toestel(page, "Tonoref XML")).toContainText(join("praktijk", "metingen"));
+});
+
+test("bestanden in een map bekijken, filteren en alsnog ophalen", async ({ page, request, programma }) => {
+  const map = join(programma.dir, "metingen");
+  mkdirSync(map);
+  mkdirSync(join(programma.dir, "bin"));
+  writeFileSync(join(programma.dir, "bin", "xdg-open"), `#!/bin/sh\nprintf %s "$1" > "${programma.dir}/geopend"\n`, { mode: 0o755 });
+  const zet = (naam: string, inhoud: string | Buffer, minuten: number) => {
+    writeFileSync(join(map, naam), inhoud);
+    utimesSync(join(map, naam), new Date(), new Date(Date.UTC(2026, 11, 27, 10, minuten)));
+  };
+  zet("Janssens.xml", Buffer.from("\ufeff<Data>Zoë</Data>", "utf16le"), 1);
+  zet("Peeters.xml", "<Data>nieuwste</Data>", 3);
+  zet("nota.txt", "tekst", 2);
+  const voor = readdirSync(map);
+
+  await open(page, programma);
+  await voegMapToe(page, "Lezer", map);
+  await page.getByRole("button", { name: "Bestanden van Lezer" }).click();
+  const namen = page.locator("#files strong");
+  await expect(namen).toHaveText(["Peeters.xml", "Janssens.xml"]); // de soort van de map, nieuwste eerst
+  await expect(page.locator("#files li").first()).toContainText("21 bytes");
+  await expect(page.locator("#files li").first()).toContainText("27/12/2026");
+  await page.getByLabel("Toon").selectOption("alle bestanden");
+  await expect(namen).toHaveText(["Peeters.xml", "nota.txt", "Janssens.xml"]);
+  await page.getByLabel("Toon").selectOption("*.txt");
+  await expect(namen).toHaveText(["nota.txt"]);
+  await page.getByLabel("Toon").selectOption("*.xml");
+
+  const bekijken = page.getByRole("button", { name: "Janssens.xml bekijken" });
+  await bekijken.click();
+  await expect(page.locator("#files .text")).toHaveText("<Data>Zoë</Data>");
+  await expect(berichten(page)).toHaveCount(0);
+  await bekijken.click();
+  await expect(page.locator("#files .text")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Janssens.xml ophalen als meting" }).click();
+  await expect(berichten(page)).toHaveCount(1);
+  await expect(berichten(page).locator(".text")).toHaveText("<Data>Zoë</Data>");
+
+  zet("later.xml", "<Data/>", 5);
+  await page.getByRole("button", { name: "Vernieuwen" }).click();
+  await expect(namen).toHaveText(["later.xml", "Peeters.xml", "Janssens.xml"]);
+
+  if (process.platform === "linux") {
+    await page.getByRole("button", { name: "Openen in Verkenner" }).click();
+    await expect.poll(() => existsSync(join(programma.dir, "geopend")) && readFileSync(join(programma.dir, "geopend"), "utf8")).toBe(map);
+  }
+
+  // Niets gewijzigd in de map, en geen namen of inhoud in het logboek.
+  expect(readdirSync(map)).toEqual([...voor, "later.xml"].sort());
+  const log = await (await request.get(`${programma.url}/v1/test/log`, { headers: { Origin: programma.url } })).text();
+  expect(log).toContain("/v1/test/devices/file ");
+  for (const geheim of ["Janssens", "Peeters", "Zoë", "nota"]) expect(log).not.toContain(geheim);
+
+  // De map valt weg (bv. een netwerkschijf): een duidelijke melding.
+  rmSync(map, { recursive: true });
+  await page.getByRole("button", { name: "Vernieuwen" }).click();
+  await expect(page.locator("#files-error")).toContainText("bestaat niet");
+  await expect(namen).toHaveCount(0);
+  await page.getByRole("button", { name: "Sluiten" }).click();
+  await expect(page.locator("#files-panel")).toBeHidden();
 });

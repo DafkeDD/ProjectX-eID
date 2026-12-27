@@ -1,17 +1,19 @@
 //! Een toestel dat zijn metingen als bestand in een map zet (bv. XML over het netwerk).
 //! Leest alleen: er wordt nooit iets in de map gewijzigd of verwijderd.
 
+use super::explorer::explain;
 use super::{FolderSettings, Link, MAX_MESSAGE_BYTES};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 const INTERVAL: Duration = Duration::from_millis(500);
 
 /// Grootte en tijd van een bestand: verandert één van beide, dan is het opnieuw geschreven.
-type Stamp = (u64, Option<SystemTime>);
+pub type Stamp = (u64, Option<SystemTime>);
 
 #[derive(Clone, Copy)]
 struct Seen {
@@ -31,29 +33,32 @@ pub fn run(settings: &FolderSettings, link: &Link) {
                 });
                 link.set_state(Ok(()));
             }
-            Err(e) => link.set_state(Err(match e.kind() {
-                io::ErrorKind::NotFound => format!("de map {} bestaat niet", settings.path.display()),
-                io::ErrorKind::PermissionDenied => format!("geen toegang tot de map {}", settings.path.display()),
-                _ => format!("de map {} lezen lukt niet ({e})", settings.path.display()),
-            })),
+            Err(e) => link.set_state(Err(explain(&settings.path, &e))),
         }
         link.pause(INTERVAL);
     }
 }
 
-fn scan(settings: &FolderSettings) -> io::Result<Vec<(OsString, Stamp)>> {
+/// De extensie van een bestand, in kleine letters en zonder punt.
+pub fn extension(file: &Path) -> String {
+    file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// Alle echte bestanden in de map zelf. Volgt geen snelkoppelingen; net verwijderd = overslaan.
+pub fn list(folder: &Path) -> io::Result<Vec<(OsString, Stamp)>> {
     let mut files = Vec::new();
-    for entry in fs::read_dir(&settings.path)? {
+    for entry in fs::read_dir(folder)? {
         let entry = entry?;
-        let extension = entry.path().extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-        if !settings.extension.is_empty() && extension != settings.extension {
-            continue;
-        }
-        // Volgt geen snelkoppelingen: alleen echte bestanden in deze map. Net verwijderd = overslaan.
         if let Some(meta) = entry.metadata().ok().filter(fs::Metadata::is_file) {
             files.push((entry.file_name(), (meta.len(), meta.modified().ok())));
         }
     }
+    Ok(files)
+}
+
+fn scan(settings: &FolderSettings) -> io::Result<Vec<(OsString, Stamp)>> {
+    let mut files = list(&settings.path)?;
+    files.retain(|(name, _)| settings.extension.is_empty() || extension(name.as_ref()) == settings.extension);
     Ok(files)
 }
 

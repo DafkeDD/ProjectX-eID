@@ -57,12 +57,25 @@
     </div>
     <div id="folder-fields" class="fields" hidden>
       <label class="field wide">Volledig pad van de map <input id="path" placeholder="D:\Metingen" autocomplete="off"></label>
+      <div class="row wide"><button id="browse" type="button">Bladeren…</button></div>
       <label class="field">Soort bestanden <input id="extension" value="xml" autocomplete="off"></label>
       <p class="muted wide">Alleen nieuwe bestanden komen door. Het programma wijzigt of verwijdert niets in de map.</p>
     </div>
     <p id="form-error" class="err" role="alert"></p>
     <div class="row"><button id="save">Toevoegen</button> <button id="cancel" type="button" hidden>Annuleren</button></div>
   </form>
+
+  <section id="files-panel" class="panel" hidden>
+    <div class="row head"><h2 id="files-title" tabindex="-1">Bestanden</h2> <button id="files-close" type="button">Sluiten</button></div>
+    <p id="files-path" class="muted"></p>
+    <div class="fields">
+      <label class="field">Toon <select id="files-filter"></select></label>
+      <div class="row"><button id="files-refresh" type="button">Vernieuwen</button> <button id="files-open" type="button">Openen in Verkenner</button></div>
+    </div>
+    <p id="files-error" class="err" role="alert"></p>
+    <p id="files-info" class="muted"></p>
+    <ul id="files" class="list"></ul>
+  </section>
 
   <section class="panel">
     <h2>Websites die metingen krijgen</h2>
@@ -96,5 +109,17 @@
     <ol id="messages" class="list" aria-live="polite"></ol>
   </section>
 </main>
+
+<dialog id="browser" aria-labelledby="browser-title">
+  <h2 id="browser-title">Kies een map</h2>
+  <form id="browser-form" class="row">
+    <label class="field grow">Pad <input id="browser-path" autocomplete="off" placeholder="\\server\map"></label>
+    <button>Ga</button>
+  </form>
+  <div class="row"><button id="browser-up" type="button">Map hoger</button></div>
+  <p id="browser-error" class="err" role="alert"></p>
+  <ul id="browser-folders" class="list" aria-label="Mappen"></ul>
+  <div class="row"><button id="browser-choose" type="button">Deze map kiezen</button> <button id="browser-cancel" type="button">Annuleren</button></div>
+</dialog>
 </body>
 </html>

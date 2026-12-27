@@ -90,6 +90,7 @@ fn status_for(code: &str) -> StatusCode {
         "origin-not-allowed" | "auth-not-allowed" => StatusCode::FORBIDDEN,
         "not-found" => StatusCode::NOT_FOUND,
         "bad-request" => StatusCode::BAD_REQUEST,
+        "folder-unreadable" => StatusCode::CONFLICT,
         "timeout" => StatusCode::GATEWAY_TIMEOUT,
         "read-failed" | "invalid-data" => StatusCode::BAD_GATEWAY,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
@@ -321,7 +322,7 @@ impl Bridge {
             return Ok(reply);
         }
         let method_ok = match path {
-            "/v1/authenticate" | "/v1/test/devices/simulate" => method == Method::POST,
+            "/v1/authenticate" | "/v1/test/devices/simulate" | "/v1/test/devices/fetch" | "/v1/test/devices/open" => method == Method::POST,
             "/v1/test/devices" => method == Method::GET || method == Method::POST,
             _ => method == Method::GET,
         };
@@ -355,7 +356,7 @@ impl Bridge {
             if !self.token_ok(headers, path, query) {
                 return refuse("unauthorized", format!("token ontbreekt of klopt niet ({method} {path})"), "Token ontbreekt of klopt niet");
             }
-            return self.devices_endpoint(path, headers, method, body).await;
+            return self.devices_endpoint(path, query, headers, method, body).await;
         }
         if let Some(name) = path.strip_prefix("/v1/test/") {
             if !own && (origin.is_some() || site.is_some()) {
@@ -487,18 +488,38 @@ impl Bridge {
         }
     }
 
-    async fn devices_endpoint(&self, path: &str, headers: &HeaderMap, method: &Method, body: Body) -> Result<Reply> {
+    async fn devices_endpoint(&self, path: &str, query: &str, headers: &HeaderMap, method: &Method, body: Body) -> Result<Reply> {
         let devices = self.devices.clone();
         if method == Method::POST {
             let request = read_json(headers, body).await?;
-            if path == "/v1/test/devices/simulate" {
-                devices.simulate(request["device"].as_str().unwrap_or(""), request["text"].as_str().unwrap_or(""))?;
-                return Ok(Reply::json(json!({ "ok": true })));
-            }
-            return blocking(move || devices.set(&request).map(|()| Reply::json(devices.to_json()))).await;
+            let path = path.to_string();
+            return blocking(move || {
+                let text = |key: &str| request[key].as_str().unwrap_or("");
+                match path.as_str() {
+                    "/v1/test/devices/simulate" => devices.simulate(text("device"), text("text"))?,
+                    "/v1/test/devices/fetch" => devices.fetch_file(text("device"), text("file"))?,
+                    "/v1/test/devices/open" => devices.open_folder(text("device"))?,
+                    _ => return devices.set(&request).map(|()| Reply::json(devices.to_json())),
+                }
+                Ok(Reply::json(json!({ "ok": true })))
+            })
+            .await;
         }
+        let param = |name: &str| query_param(query, name).unwrap_or_default();
         match path {
             "/v1/test/devices" => Ok(Reply::json(devices.to_json())),
+            "/v1/test/devices/browse" => {
+                let folder = param("path");
+                Ok(Reply::json(blocking(move || devices.browse(&folder)).await?))
+            }
+            "/v1/test/devices/files" => {
+                let device = param("device");
+                Ok(Reply::json(blocking(move || devices.files(&device)).await?))
+            }
+            "/v1/test/devices/file" => {
+                let (device, file) = (param("device"), param("file"));
+                Ok(Reply::json(blocking(move || devices.view_file(&device, &file)).await?))
+            }
             "/v1/test/devices/ports" => Ok(Reply::json(blocking(|| Ok(devices::ports())).await?)),
             "/v1/test/devices/events" => {
                 let events = devices.events.subscribe();

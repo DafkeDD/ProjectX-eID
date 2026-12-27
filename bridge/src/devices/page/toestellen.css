@@ -17,3 +17,8 @@ a { color: var(--accent); }
 .err:empty { display: none; }
 .values { border-collapse: collapse; margin: 8px 0; }
 .values th, .values td { text-align: left; padding: 3px 12px 3px 0; vertical-align: top; }
+.grow { flex: 1; }
+.folder { width: 100%; text-align: left; }
+dialog { width: min(600px, calc(100vw - 32px)); border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--card); color: inherit; }
+dialog::backdrop { background: rgb(0 0 0 / 40%); }
+#browser-folders { max-height: 45vh; overflow-y: auto; margin: 12px 0; }

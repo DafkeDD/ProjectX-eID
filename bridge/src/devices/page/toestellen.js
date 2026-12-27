@@ -71,12 +71,20 @@ function showDevices(result) {
       remove.setAttribute("aria-label", `${device.name} verwijderen`);
       remove.addEventListener("click", () => save({ devices: devices.filter((d) => d.name !== device.name) }));
       const buttons = element("div", "row");
+      if (device.type === "folder") {
+        const show = element("button", "", "Bestanden");
+        show.type = "button";
+        show.setAttribute("aria-label", `Bestanden van ${device.name}`);
+        show.addEventListener("click", () => openFiles(device));
+        buttons.append(show);
+      }
       buttons.append(edit, remove);
       item.append(info, buttons);
       return item;
     }),
   );
   showOrigins(result.origins);
+  if (folder && !devices.some((d) => d.name === folder.name && d.path === folder.path)) closeFiles();
   const chosen = $("simulate-device").value;
   $("simulate-device").replaceChildren(...devices.map((d) => new Option(d.name, d.name, false, d.name === chosen)));
   $("simulate").disabled = devices.length === 0;
@@ -186,6 +194,138 @@ async function loadPorts() {
   }
 }
 
+// --- een map kiezen ---
+
+/** Waar de verkenner staat; `parent` is null bij een schijf, en `path` ook bij de lijst van schijven. */
+let place = { path: null, parent: null };
+
+async function browse(path) {
+  $("browser-error").textContent = "";
+  try {
+    place = await api(`devices/browse?path=${encodeURIComponent(path ?? "")}`);
+  } catch (error) {
+    $("browser-error").textContent = error.message;
+    return;
+  }
+  $("browser-path").value = place.path ?? "";
+  $("browser-up").disabled = place.path === null;
+  $("browser-choose").disabled = place.path === null;
+  $("browser-folders").replaceChildren(
+    ...place.folders.map((sub) => {
+      const item = element("li");
+      const button = element("button", "folder", sub.name);
+      button.type = "button";
+      button.addEventListener("click", () => browse(sub.path));
+      item.append(button);
+      return item;
+    }),
+  );
+  if (place.folders.length === 0) $("browser-folders").append(element("li", "muted", "Geen mappen hierin."));
+  $("browser-folders").scrollTop = 0;
+}
+
+// --- bestanden in een map ---
+
+/** De map waarvan de bestanden getoond worden, of null. */
+let folder = null;
+let files = [];
+
+function closeFiles() {
+  folder = null;
+  $("files-panel").hidden = true;
+  $("files").replaceChildren();
+}
+
+async function openFiles(device) {
+  folder = device;
+  $("files-title").textContent = `Bestanden van ${device.name}`;
+  $("files-path").textContent = device.path;
+  $("files-filter").replaceChildren();
+  $("files").replaceChildren();
+  $("files-panel").hidden = false;
+  $("files-title").focus();
+  await loadFiles();
+}
+
+async function loadFiles() {
+  const asked = folder;
+  $("files-error").textContent = "";
+  let result;
+  try {
+    result = await api(`devices/files?device=${encodeURIComponent(asked.name)}`);
+  } catch (error) {
+    if (folder === asked) {
+      $("files-error").textContent = error.message;
+      $("files-info").textContent = "";
+      $("files").replaceChildren();
+    }
+    return;
+  }
+  if (folder !== asked) return;
+  files = result.files;
+  const first = $("files-filter").options.length === 0;
+  const chosen = first ? asked.extension : $("files-filter").value;
+  const kinds = [...new Set([...files.map((f) => f.extension), chosen])].filter(Boolean).sort();
+  $("files-filter").replaceChildren(new Option("alle bestanden", ""), ...kinds.map((kind) => new Option(`*.${kind}`, kind)));
+  $("files-filter").value = chosen;
+  $("files-info").textContent = result.total > files.length ? `Alleen de nieuwste ${files.length} van ${result.total} bestanden.` : "";
+  showFiles();
+}
+
+function formatSize(bytes) {
+  return bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toLocaleString("nl-BE", { maximumFractionDigits: 1 })} kB`;
+}
+
+function showFiles() {
+  const kind = $("files-filter").value;
+  const shown = files.filter((file) => !kind || file.extension === kind);
+  $("files").replaceChildren(...shown.map(fileItem));
+  if (shown.length === 0) $("files").append(element("li", "muted", "Geen bestanden."));
+}
+
+function fileItem(file) {
+  const item = element("li", "file");
+  const row = element("div", "device");
+  const info = element("div");
+  const modified = file.modified ? new Date(file.modified).toLocaleString("nl-BE") : "datum onbekend";
+  info.append(element("strong", "", file.name), element("div", "muted", `${modified}, ${formatSize(file.size)}`));
+  const content = element("div");
+  const view = element("button", "", "Bekijken");
+  view.type = "button";
+  view.setAttribute("aria-label", `${file.name} bekijken`);
+  view.setAttribute("aria-expanded", "false");
+  view.addEventListener("click", async () => {
+    if (content.children.length) {
+      content.replaceChildren();
+      view.setAttribute("aria-expanded", "false");
+      return;
+    }
+    await fromFile(async (query) => {
+      const result = await api(`devices/file?${query}`);
+      content.replaceChildren(...readable(result));
+      view.setAttribute("aria-expanded", "true");
+    }, file);
+  });
+  const fetchIt = element("button", "", "Ophalen als meting");
+  fetchIt.type = "button";
+  fetchIt.setAttribute("aria-label", `${file.name} ophalen als meting`);
+  fetchIt.addEventListener("click", () => fromFile(() => api("devices/fetch", { device: folder.name, file: file.name }), file));
+  const buttons = element("div", "row");
+  buttons.append(view, fetchIt);
+  row.append(info, buttons);
+  item.append(row, content);
+  return item;
+}
+
+async function fromFile(work, file) {
+  $("files-error").textContent = "";
+  try {
+    await work(`device=${encodeURIComponent(folder.name)}&file=${encodeURIComponent(file.name)}`);
+  } catch (error) {
+    $("files-error").textContent = error.message;
+  }
+}
+
 // --- ontvangen ---
 
 /** Tekst met zichtbare stuurtekens, bv. <STX>; nieuwe regels blijven nieuwe regels. */
@@ -239,6 +379,16 @@ function valuesTable({ right, left, pupilDistance }) {
   return table;
 }
 
+/** Wat we van een meting tonen: waarom ze geweigerd is, de waarden als we het toestel kennen, en de tekst. */
+function readable({ problem, measurement, text }) {
+  const parts = [];
+  if (problem) parts.push(element("p", "err", `Geweigerd: ${problem}.`));
+  if (measurement) parts.push(valuesTable(measurement));
+  const raw = element("pre", "text");
+  raw.append(visible(text));
+  return [...parts, raw];
+}
+
 function showMessage(message) {
   const { size, hex } = toHex(message.data);
   const item = element("li", "message");
@@ -246,14 +396,9 @@ function showMessage(message) {
   if (message.simulated) head.append(element("span", "badge warn", "nagebootst"));
   head.append(element("strong", "", message.device));
   head.append(element("span", "muted", ` ${new Date(message.receivedAt).toLocaleTimeString("nl-BE")}, ${size} bytes${message.file ? `, ${message.file}` : ""}`));
-  const text = element("pre", "text");
-  text.append(visible(message.text));
   const details = element("details");
   details.append(element("summary", "", "Hex"), element("pre", "hex", hex));
-  item.append(head);
-  if (message.problem) item.append(element("p", "err", `Geweigerd: ${message.problem}.`));
-  if (message.measurement) item.append(valuesTable(message.measurement));
-  item.append(text, details);
+  item.append(head, ...readable(message), details);
   $("messages").prepend(item);
   while ($("messages").children.length > MAX_MESSAGES) $("messages").lastChild.remove();
   $("no-messages").hidden = true;
@@ -284,6 +429,37 @@ function listen() {
 
 $("type").addEventListener("change", showType);
 $("model").addEventListener("change", showType);
+$("browse").addEventListener("click", async () => {
+  $("browser").showModal();
+  await browse($("path").value.trim());
+  // Het ingetikte pad bestaat niet (meer)? Begin dan bij de schijven, en laat de uitleg staan.
+  if ($("browser-error").textContent) {
+    const reason = $("browser-error").textContent;
+    await browse("");
+    $("browser-error").textContent = reason;
+  }
+});
+$("browser-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  void browse($("browser-path").value);
+});
+$("browser-up").addEventListener("click", () => browse(place.parent));
+$("browser-cancel").addEventListener("click", () => $("browser").close());
+$("browser-choose").addEventListener("click", () => {
+  $("path").value = place.path;
+  $("browser").close();
+});
+$("files-close").addEventListener("click", closeFiles);
+$("files-refresh").addEventListener("click", loadFiles);
+$("files-filter").addEventListener("change", showFiles);
+$("files-open").addEventListener("click", async () => {
+  $("files-error").textContent = "";
+  try {
+    await api("devices/open", { device: folder.name });
+  } catch (error) {
+    $("files-error").textContent = error.message;
+  }
+});
 $("sample").addEventListener("click", () => {
   const sum = Array.from(parseControls(TONOREF_SAMPLE)).reduce((total, c) => total + c.charCodeAt(0), 0);
   $("simulate-text").value = TONOREF_SAMPLE + (sum & 0xffff).toString(16).toUpperCase().padStart(4, "0");
