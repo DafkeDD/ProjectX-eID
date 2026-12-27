@@ -44,9 +44,10 @@ async function api(path, body) {
 // --- lijst van toestellen ---
 
 function describe(device) {
-  if (device.type === "folder") return `${device.path} (${device.extension ? `*.${device.extension}` : "alle bestanden"})`;
+  const model = device.model === "tonoref" ? "Nidek Tonoref, " : "";
+  if (device.type === "folder") return `${model}${device.path} (${device.extension ? `*.${device.extension}` : "alle bestanden"})`;
   const parity = { none: "geen pariteit", even: "even pariteit", odd: "oneven pariteit" }[device.parity];
-  return `${device.model === "tonoref" ? "Nidek Tonoref, " : ""}${device.port}, ${device.baud} baud, ${device.dataBits} databits, ${parity}, ${device.stopBits} stopbit${device.stopBits > 1 ? "s" : ""}`;
+  return `${model}${device.port}, ${device.baud} baud, ${device.dataBits} databits, ${parity}, ${device.stopBits} stopbit${device.stopBits > 1 ? "s" : ""}`;
 }
 
 function showDevices(result) {
@@ -150,11 +151,11 @@ function startEdit(device) {
   $("cancel").hidden = false;
   $("name").value = device.name;
   $("type").value = device.type;
+  $("model").value = device.model ?? "";
   if (device.type === "folder") {
     $("path").value = device.path;
     $("extension").value = device.extension;
   } else {
-    $("model").value = device.model ?? "";
     $("port").value = device.port;
     $("baud").value = device.baud;
     $("data-bits").value = device.dataBits;
@@ -168,7 +169,7 @@ function startEdit(device) {
 
 function formDevice() {
   const name = $("name").value.trim();
-  if ($("type").value === "folder") return { name, type: "folder", path: $("path").value.trim(), extension: $("extension").value.trim() };
+  if ($("type").value === "folder") return { name, type: "folder", model: $("model").value, path: $("path").value.trim(), extension: $("extension").value.trim() };
   return {
     name,
     type: "serial",

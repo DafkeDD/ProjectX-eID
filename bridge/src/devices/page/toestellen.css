@@ -22,3 +22,4 @@ a { color: var(--accent); }
 dialog { width: min(600px, calc(100vw - 32px)); border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--card); color: inherit; }
 dialog::backdrop { background: rgb(0 0 0 / 40%); }
 #browser-folders { max-height: 45vh; overflow-y: auto; margin: 12px 0; }
+#browser-form { align-items: end; }

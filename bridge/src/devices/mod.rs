@@ -8,6 +8,7 @@
 mod explorer;
 mod folder;
 mod measurement;
+mod nidek_xml;
 mod serial;
 mod tonoref;
 
@@ -119,8 +120,8 @@ impl Device {
         };
         let model = match value["model"].as_str() {
             None | Some("") => Model::Other,
-            Some("tonoref") if matches!(source, Source::Serial(_)) => Model::Tonoref,
-            _ => return Err(bad(format!("{name}: dit soort toestel is niet gekend voor deze verbinding"))),
+            Some("tonoref") => Model::Tonoref,
+            _ => return Err(bad(format!("{name}: dit soort toestel is niet gekend"))),
         };
         Ok(Self { name, model, source })
     }
@@ -243,17 +244,20 @@ fn message(device: &str, model: Model, data: &[u8], file: Option<&str>, simulate
         "text": decode(data), "data": base64(data),
     });
     add_values(&mut json, model, data, file.is_some());
-    // Nagebootste metingen horen nooit in een dossier. Bestanden uit een map volgen in #33.
-    DeviceEvent::Message { json: Arc::new(json), shared: !simulated && file.is_none() }
+    // Nagebootste metingen horen nooit in een dossier.
+    DeviceEvent::Message { json: Arc::new(json), shared: !simulated }
 }
 
 /// Van een bekend toestel: de waarden (`measurement`), of waarom ze geweigerd zijn (`problem`).
 fn add_values(json: &mut Value, model: Model, data: &[u8], from_file: bool) {
-    if model == Model::Tonoref && !from_file {
-        match tonoref::parse(data) {
-            Ok(measurement) => json["measurement"] = measurement.to_json(),
-            Err(problem) => json["problem"] = problem.into(),
-        }
+    let result = match (model, from_file) {
+        (Model::Other, _) => return,
+        (Model::Tonoref, false) => tonoref::parse(data),
+        (Model::Tonoref, true) => nidek_xml::parse(&decode(data)),
+    };
+    match result {
+        Ok(measurement) => json["measurement"] = measurement.to_json(),
+        Err(problem) => json["problem"] = problem.into(),
     }
 }
 
@@ -395,11 +399,13 @@ impl Devices {
         })
     }
 
-    /// Wat een website mag weten: alleen de naam en of het toestel verbonden is, niet de poort of een foutmelding.
+    /// Wat een website mag weten: naam, soort verbinding en of ze werkt. Nooit de poort, het pad of een foutmelding.
     pub fn shared_json(&self) -> Value {
         let list = lock(&self.running);
-        let serial = list.iter().filter(|r| matches!(r.device.source, Source::Serial(_)));
-        let devices = serial.map(|r| json!({ "name": r.device.name, "connected": lock(&r.link.state).is_ok() }));
+        let devices = list.iter().map(|r| {
+            let kind = if matches!(r.device.source, Source::Folder(_)) { "folder" } else { "serial" };
+            json!({ "name": r.device.name, "type": kind, "connected": lock(&r.link.state).is_ok() })
+        });
         json!({ "devices": devices.collect::<Vec<_>>() })
     }
 
@@ -469,6 +475,11 @@ pub fn ports() -> Value {
         json!({ "name": p.port_name, "description": description })
     });
     json!({ "ports": ports.collect::<Vec<_>>() })
+}
+
+#[cfg(all(test, unix))]
+pub fn tonoref_xml_sample() -> Vec<u8> {
+    nidek_xml::tests::utf16(nidek_xml::tests::SAMPLE)
 }
 
 #[cfg(all(test, unix))]
@@ -622,7 +633,9 @@ mod tests {
             (&json!(["https://app.be", "http://localhost:*"]), &json!("Tonoref XML"))
         );
         assert!(again.allows("https://app.be") && again.allows("http://localhost:3000") && !again.allows("https://evil.be"));
-        assert_eq!(again.shared_json(), json!({ "devices": [] }), "mappen nog niet voor websites");
+        let shared = again.shared_json();
+        assert_eq!((&shared["devices"][0]["name"], &shared["devices"][0]["type"]), (&json!("Tonoref XML"), &json!("folder")));
+        assert!(!shared.to_string().contains("websites-map"), "een website krijgt het pad nooit te zien");
     }
 
     #[test]

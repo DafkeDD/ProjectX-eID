@@ -340,6 +340,34 @@ test("verkenner: een map kiezen zonder een pad te typen", async ({ page, program
   await expect(toestel(page, "Tonoref XML")).toContainText(join("praktijk", "metingen"));
 });
 
+test("map: de XML van een Tonoref komt als waarden per oog, ook bij een toegelaten website", async ({ page, programma }) => {
+  const bron = readFileSync(resolve(import.meta.dirname, "../src/devices/nidek_xml.rs"), "utf8");
+  const voorbeeld = /SAMPLE: &str = r#"([^]*?)"#;/.exec(bron)![1]!;
+  await open(page, programma);
+  await page.getByLabel("Soort toestel").selectOption("Nidek Tonoref II of III");
+  await voegMapToe(page, "Tonoref XML", programma.dir);
+  await expect(toestel(page, "Tonoref XML")).toContainText("Nidek Tonoref, ");
+  await expect(toestel(page, "Tonoref XML").locator(".badge")).toHaveText("verbonden");
+  await page.getByLabel("Adres van de website").fill("https://app.voorbeeld.be");
+  await page.getByRole("button", { name: "Website toelaten" }).click();
+  await expect(page.locator("#origins li")).toHaveCount(1);
+
+  const stop = new AbortController();
+  const response = await fetch(`${programma.url}/v1/devices/events`, { headers: { Origin: "https://app.voorbeeld.be" }, signal: stop.signal });
+  writeFileSync(join(programma.dir, "meting.xml"), Buffer.from(`\ufeff${voorbeeld}`, "utf16le"));
+  await expect(berichten(page).locator("tr").filter({ hasText: "Refractie" }).locator("td")).toHaveText(["+1.00 -0.50 × 177°", "-5.25 -0.75 × 109°"]);
+  let tekst = "";
+  const reader = response.body!.getReader();
+  while (!tekst.includes('"pupilSize":6.0')) {
+    const deel = await reader.read();
+    if (deel.done) break;
+    tekst += Buffer.from(deel.value).toString("utf8");
+  }
+  stop.abort();
+  expect(tekst).toContain("event: measurement");
+  expect(tekst).not.toContain(programma.dir);
+});
+
 test("bestanden in een map bekijken, filteren en alsnog ophalen", async ({ page, request, programma }) => {
   const map = join(programma.dir, "metingen");
   mkdirSync(map);

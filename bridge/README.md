@@ -25,7 +25,7 @@ npm run build:installer   # Windows: public/downloads/projectx-eid-setup.exe
 | Pad | Wat |
 | --- | --- |
 | `src/eid/` | Alles over de kaart: PC/SC (`pcsc.rs`), kaartcommando's en PIN (`card.rs`), gegevens ontleden (`parse.rs`), lezers volgen (`reader.rs`), diagnose, virtuele lezer (`mock.rs`) |
-| `src/devices/` | Toestellen die metingen sturen via een COM-poort (`serial.rs`) of als bestand in een map (`folder.rs`), de waarden van een Tonoref (`tonoref.rs`, `measurement.rs`), en hun testpagina (`page/`) |
+| `src/devices/` | Toestellen die metingen sturen via een COM-poort (`serial.rs`) of als bestand in een map (`folder.rs`), mappen bekijken (`explorer.rs`), de waarden van een Tonoref (`tonoref.rs`, `nidek_xml.rs`, `measurement.rs`), en hun testpagina (`page/`) |
 | `src/bridge.rs` | De HTTP-server en haar controles (Host, Origin, token) |
 | `src/origin.rs`, `src/config.rs`, `src/logbook.rs` | Toegelaten websites, instellingen, logboek |
 | `src/tray.rs` | Icoontje naast de klok (Windows, alleen als het programma geïnstalleerd is) |
@@ -42,10 +42,11 @@ Op `http://127.0.0.1:47820/toestellen` stel je een toestel in (COM-poort of map)
 als hex. Zonder toestel kan je een meting nabootsen. De instellingen staan in `toestellen.json` naast `config.json`.
 
 - Metingen zijn medische gegevens: ze worden nooit bewaard of gelogd, ook de bestandsnaam niet.
-- Alleen deze pagina kan toestellen instellen. Metingen van een COM-poort gaan ook naar de websites die je er toelaat;
-  bestanden uit een map nog niet (#33).
+- Alleen deze pagina kan toestellen instellen, door mappen bladeren en bestanden bekijken. Metingen gaan ook naar de websites
+  die je er toelaat.
 - Een bericht van een COM-poort is af na 300 ms stilte. Een bestand komt door als het een halve seconde niet meer
-  verandert; wat al in de map stond, telt niet mee.
+  verandert; wat al in de map stond, telt niet mee. Via **Bestanden** bekijk je die en haal je ze alsnog op als meting.
+- Het programma wijzigt, verwijdert of start niets in een map. Snelkoppelingen naar bestanden slaat het over.
 
 ## Metingen in een website
 
@@ -54,13 +55,17 @@ de websites die de eID mogen lezen: wie het ene mag, mag het andere niet vanzelf
 
 ```js
 const stroom = new EventSource("http://127.0.0.1:47820/v1/devices/events"); // met een token: ?token=…
-stroom.addEventListener("devices", (e) => JSON.parse(e.data).devices); // [{ name, connected }], bij elke wijziging
-stroom.addEventListener("measurement", (e) => JSON.parse(e.data)); // { device, receivedAt, text, data, measurement? }
+stroom.addEventListener("devices", (e) => JSON.parse(e.data).devices); // [{ name, type, connected }], bij elke wijziging
+stroom.addEventListener("measurement", (e) => JSON.parse(e.data)); // { device, receivedAt, file, text, data, measurement? }
 stroom.addEventListener("rejected", (e) => JSON.parse(e.data)); // { device, receivedAt, problem }: vraag om opnieuw te verzenden
 ```
 
 `GET /v1/devices` geeft dezelfde lijst één keer. `text` is de ruwe tekst, `data` de bytes in base64. Een meting gaat enkel naar
-wie op dat moment luistert en wordt nooit bewaard. De COM-poort en foutmeldingen van een toestel krijgt een website niet te zien.
+wie op dat moment luistert en wordt nooit bewaard. De COM-poort, het pad van een map en foutmeldingen van een toestel krijgt een website niet te zien; bij een bestand
+krijgt ze wel de bestandsnaam (`file`).
+
+`POST /v1/devices/open` met `{ "device": "Tonoref XML" }` opent de map van dat toestel in de verkenner van de pc. Een website kan
+enkel een naam meegeven die op de pc is ingesteld, nooit een pad of een bestand.
 
 Bij een **Nidek Tonoref II of III** bevat `measurement` de waarden, met `null` voor wat niet gemeten is:
 
@@ -79,12 +84,13 @@ Bij een **Nidek Tonoref II of III** bevat `measurement` de waarden, met `null` v
 }
 ```
 
-- Zet I/F MODE op het toestel op `NCP10`. Een meting met een fout of ontbrekend controlegetal, een afgebroken meting en een
+- Via de kabel en via XML-bestanden (type `folder`, UTF-16) komt dezelfde vorm aan. Een onvolledig XML-bestand wordt geweigerd.
+- Zet I/F MODE op het toestel op `NCP10` voor de COM-poort. Een meting met een fout of ontbrekend controlegetal, een afgebroken meting en een
   onmogelijke waarde worden volledig geweigerd.
 - Van elke soort telt de eerste waarde: de mediaan, of de laatste meting als er geen mediaan is. Bij de oogdruk is dat het
   gemiddelde; stuurt het toestel geen gemiddelde, dan blijft de oogdruk leeg.
 - De as van R2 staat niet in het bericht en is berekend: loodrecht op R1. Pachymetrie wordt nog niet gelezen, ze staat wel in `text`.
-- Nog niet nagekeken met een echt toestel.
+- Nog niet nagekeken met een echt toestel of een echt XML-bestand.
 
 ## Hoe we weten dat het hetzelfde doet
 

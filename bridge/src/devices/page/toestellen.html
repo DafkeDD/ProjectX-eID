@@ -36,11 +36,11 @@
       <label class="field">Verbinding
         <select id="type"><option value="serial">COM-poort (kabel)</option><option value="folder">Map met bestanden</option></select>
       </label>
-    </div>
-    <div id="serial-fields" class="fields">
       <label class="field">Soort toestel
         <select id="model"><option value="">Ander toestel (alleen tekst)</option><option value="tonoref">Nidek Tonoref II of III</option></select>
       </label>
+    </div>
+    <div id="serial-fields" class="fields">
       <label class="field">COM-poort <input id="port" list="ports" placeholder="COM3" autocomplete="off"><datalist id="ports"></datalist></label>
       <label class="field">Snelheid (baud)
         <select id="baud"><option>1200</option><option>2400</option><option>4800</option><option selected>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select>
@@ -59,7 +59,7 @@
       <label class="field wide">Volledig pad van de map <input id="path" placeholder="D:\Metingen" autocomplete="off"></label>
       <div class="row wide"><button id="browse" type="button">Bladeren…</button></div>
       <label class="field">Soort bestanden <input id="extension" value="xml" autocomplete="off"></label>
-      <p class="muted wide">Alleen nieuwe bestanden komen door. Het programma wijzigt of verwijdert niets in de map.</p>
+      <p class="muted wide">Alleen nieuwe bestanden komen vanzelf door; oudere haal je op met de knop Bestanden. Het programma wijzigt of verwijdert niets in de map.</p>
     </div>
     <p id="form-error" class="err" role="alert"></p>
     <div class="row"><button id="save">Toevoegen</button> <button id="cancel" type="button" hidden>Annuleren</button></div>
@@ -79,8 +79,8 @@
 
   <section class="panel">
     <h2>Websites die metingen krijgen</h2>
-    <p class="muted">Alleen deze websites krijgen de metingen van toestellen op een COM-poort. Dit staat los van de websites die je eID mogen
-      lezen. Bestanden uit een map gaan nog niet naar websites.</p>
+    <p class="muted">Alleen deze websites krijgen de metingen van je toestellen, en kunnen een ingestelde map openen in Verkenner. Het pad van
+      een map zien ze niet. Dit staat los van de websites die je eID mogen lezen.</p>
     <p id="no-origins" class="muted">Nog geen websites: metingen verschijnen alleen op deze pagina.</p>
     <ul id="origins" class="list"></ul>
     <form id="origin-form">
