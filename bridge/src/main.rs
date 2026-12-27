@@ -9,6 +9,7 @@ mod error;
 mod install;
 mod logbook;
 mod origin;
+mod tray;
 mod util;
 
 use bridge::{Bridge, VERSION};
@@ -50,7 +51,7 @@ fn main() -> ExitCode {
 }
 
 async fn serve(options: Serve) -> error::Result<()> {
-    let Serve { config, log_file, devices_file, mock, debug } = options;
+    let Serve { config, log_file, devices_file, mock, debug, installed } = options;
     let logbook = Arc::new(Logbook::new(log_file));
     let errors = logbook.clone();
     let on_error = Box::new(move |message: &str| {
@@ -61,7 +62,7 @@ async fn serve(options: Serve) -> error::Result<()> {
     });
     let reader = EidReader::start(cli::backend(mock), Duration::from_secs(1), on_error);
     let devices = Devices::start(devices_file, logbook.clone());
-    let (port, server) = Bridge::start(reader.clone(), devices, config.clone(), logbook.clone(), debug).await?;
+    let (port, server) = Bridge::start(reader.clone(), devices.clone(), config.clone(), logbook.clone(), debug).await?;
 
     let url = format!("http://127.0.0.1:{port}");
     let names: Vec<String> = reader.readers().into_iter().map(|r| r.name).collect();
@@ -82,6 +83,14 @@ async fn serve(options: Serve) -> error::Result<()> {
     text += &format!("Kaartlezers: {}\n", if names.is_empty() { "(nog geen)".into() } else { names.join(", ") });
     text += "Stoppen met Ctrl+C.\n";
     let _ = std::io::stdout().write_all(text.as_bytes()).and_then(|()| std::io::stdout().flush());
+
+    #[cfg(windows)]
+    if installed {
+        let status = move || tray::Status::new(&reader.readers(), &devices.to_json());
+        tray::start(status, config.testpage.then_some(url), logbook.clone());
+    }
+    #[cfg(not(windows))]
+    let _ = installed;
 
     tokio::select! {
         () = server => {}

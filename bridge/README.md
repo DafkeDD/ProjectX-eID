@@ -29,6 +29,7 @@ npm run build:installer -- --rust   # Windows: build/installer/projectx-eid-setu
 | `src/devices/` | Toestellen die metingen sturen via een COM-poort (`serial.rs`) of als bestand in een map (`folder.rs`), en hun testpagina (`page/`) |
 | `src/bridge.rs` | De HTTP-server en haar controles (Host, Origin, token) |
 | `src/origin.rs`, `src/config.rs`, `src/logbook.rs` | Toegelaten websites, instellingen, logboek |
+| `src/tray.rs` | Icoontje naast de klok (Windows, alleen als het programma geïnstalleerd is) |
 | `src/install.rs`, `src/cli.rs`, `src/main.rs` | Installeren en autostart, commando's, opstarten |
 | `gedeeld/` | Testpagina, hulptekst, voorbeeldkaart en testgevallen, gemaakt uit de TypeScript-code |
 

@@ -2,7 +2,7 @@
 name = "dafke-eid"
 version = "0.2.0"
 edition = "2021"
-rust-version = "1.87"
+rust-version = "1.92"
 description = "Lokale brug tussen de eID-kaartlezer en toegelaten websites"
 license = "UNLICENSED"
 repository = "https://github.com/DafkeDD/ProjectX-eID"
@@ -25,6 +25,10 @@ zeroize = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+tray-icon = { version = "0.29", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 opt-level = "z"

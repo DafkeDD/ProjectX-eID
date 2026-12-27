@@ -56,6 +56,8 @@ pub struct Serve {
     pub devices_file: Option<PathBuf>,
     pub mock: bool,
     pub debug: bool,
+    /// Draait vanuit de installatiemap: dan hoort er een icoontje naast de klok.
+    pub installed: bool,
 }
 
 fn exit(code: u8, stdout: impl Into<String>, stderr: impl Into<String>) -> Outcome {
@@ -134,8 +136,9 @@ fn load_config(args: &Args, sys: &dyn System) -> Result<Serve> {
     let env = Config::from_env(|name| sys.env(name))?;
     Ok(Serve {
         config: args.config.clone().or(env).or(file).or(Config::embedded()).resolve(),
-        log_file: args.log_file.clone().or_else(|| installed.map(|p| p.log)).map(PathBuf::from),
+        log_file: args.log_file.clone().or_else(|| installed.as_ref().map(|p| p.log.clone())).map(PathBuf::from),
         devices_file,
+        installed: installed.is_some(),
         mock: args.mock,
         debug: args.debug,
     })

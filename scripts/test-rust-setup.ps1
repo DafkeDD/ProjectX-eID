@@ -67,6 +67,9 @@ $page = @{ Origin = "http://127.0.0.1:47820" }
 $metingen = New-Item -ItemType Directory -Force "$env:TEMP\eid-metingen"
 $body = @{ devices = @(@{ name = "Tonoref"; type = "folder"; path = $metingen.FullName }) } | ConvertTo-Json -Depth 4
 Invoke-RestMethod http://127.0.0.1:47820/v1/test/devices -Method Post -Headers $page -ContentType "application/json" -Body $body | Out-Null
+function TrayShown { (Get-Content "$dir\dafke-eid.log" -Encoding utf8 | Select-String "Icoontje naast de klok getoond").Count }
+WaitFor { TrayShown } "icoontje naast de klok"
+$before = TrayShown
 function DeviceConnected { try { (Invoke-RestMethod http://127.0.0.1:47820/v1/test/devices -Headers $page -TimeoutSec 2).devices[0].connected } catch { $false } }
 WaitFor { DeviceConnected } "toestel ingesteld (map)"
 
@@ -76,6 +79,7 @@ WaitFor { -not (Info) } "gestopt"
 $script = [regex]::Match((RunValue), '"([^"]+)"').Groups[1].Value
 Start-Process wscript.exe -ArgumentList "//E:jscript", "//B", "`"$script`""
 WaitFor { (Info).platform -like "*Rust*" } "autostart start het programma"
+WaitFor { (TrayShown) -gt $before } "icoontje ook na het aanmelden"
 
 Write-Host "`n== Terug naar de Node-setup"
 RunAndWait $NodeSetup $silent "Node-setup"

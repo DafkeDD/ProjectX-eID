@@ -203,7 +203,7 @@ fn message(device: &str, data: &[u8], file: Option<&str>, simulated: bool) -> De
 /// Toestellen sturen ASCII, UTF-8, UTF-16 met BOM (XML van Nidek) of een oudere westerse tekenset.
 fn decode(data: &[u8]) -> String {
     let utf16 = |unit: fn([u8; 2]) -> u16| {
-        let units: Vec<u16> = data[2..].chunks_exact(2).map(|c| unit([c[0], c[1]])).collect();
+        let units: Vec<u16> = data[2..].as_chunks::<2>().0.iter().map(|c| unit(*c)).collect();
         String::from_utf16_lossy(&units)
     };
     match data {
