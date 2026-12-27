@@ -1,8 +1,12 @@
 //! Welke websites mogen het programma gebruiken? Zelfde regels als `matchOrigin` in core/protocol.ts.
 
+use crate::config::origin_key;
 use crate::error::{EidError, Result};
 use regex_lite::Regex;
+use serde_json::Value;
 use std::sync::LazyLock;
+
+const MAX_ORIGINS: usize = 50;
 
 static PATTERN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(https?)://(\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])(?::(\d{1,5}|\*))?$").expect("vaste regex")
@@ -41,4 +45,22 @@ pub fn match_origin(origin: &str, patterns: &[String]) -> bool {
         let pattern_port = p.get(4).map_or(default_port(scheme), |p| p.as_str());
         &p[1] == scheme && host_ok && (pattern_port == "*" || pattern_port == port)
     })
+}
+
+/// Ontleedt en controleert een lijst van websites die de gebruiker op een eigen pagina toelaat.
+pub fn parse_origins(value: &Value) -> Result<Vec<String>> {
+    let bad = |message: String| EidError::new("bad-request", message);
+    let list = value.as_array().ok_or_else(|| bad("Verwacht een lijst van websites".into()))?;
+    if list.len() > MAX_ORIGINS {
+        return Err(bad(format!("Hoogstens {MAX_ORIGINS} websites")));
+    }
+    let mut origins = Vec::new();
+    for origin in list {
+        let origin = origin_key(origin.as_str().unwrap_or(""));
+        assert_pattern(&origin).map_err(|_| bad(format!("Geen geldige website: \"{origin}\". Voorbeeld: https://app.voorbeeld.be")))?;
+        if !origins.contains(&origin) {
+            origins.push(origin);
+        }
+    }
+    Ok(origins)
 }

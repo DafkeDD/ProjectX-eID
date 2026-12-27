@@ -52,6 +52,8 @@ pub enum Outcome {
 pub struct Serve {
     pub config: Resolved,
     pub log_file: Option<PathBuf>,
+    /// Ingestelde printers, naast config.json; `None` = niet bewaren.
+    pub printers_file: Option<PathBuf>,
     /// Ingestelde toestellen, naast config.json; `None` = niet bewaren.
     pub devices_file: Option<PathBuf>,
     pub mock: bool,
@@ -131,13 +133,15 @@ pub fn backend(mock: bool) -> Arc<dyn Backend> {
 fn load_config(args: &Args, sys: &dyn System) -> Result<Serve> {
     let installed = install::running_installed(sys).then(|| Paths::of(sys));
     let config_path = args.config_file.clone().or_else(|| installed.as_ref().map(|p| p.config.clone()));
-    let devices_file = config_path.as_ref().map(|path| PathBuf::from(path).with_file_name("toestellen.json"));
+    let next_to_config = |name: &str| config_path.as_ref().map(|path| PathBuf::from(path).with_file_name(name));
+    let (devices_file, printers_file) = (next_to_config("toestellen.json"), next_to_config("printers.json"));
     let file = config_path.map(|path| Config::read(path.as_ref())).transpose()?.flatten().unwrap_or_default();
     let env = Config::from_env(|name| sys.env(name))?;
     Ok(Serve {
         config: args.config.clone().or(env).or(file).or(Config::embedded()).resolve(),
         log_file: args.log_file.clone().or_else(|| installed.as_ref().map(|p| p.log.clone())).map(PathBuf::from),
         devices_file,
+        printers_file,
         installed: installed.is_some(),
         mock: args.mock,
         debug: args.debug,

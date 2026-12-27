@@ -21,6 +21,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       "Nieuwe testpagina voor toestellen die metingen sturen via een COM-poort of als bestand in een map.",
       "Metingen van een toestel op een COM-poort gaan naar de websites die je daarvoor toelaat. Van een Nidek Tonoref II of III worden de waarden per oog gelezen.",
       "Metingen kunnen ook uit bestanden in een map komen, zoals de XML van een Tonoref. Je kiest de map door te bladeren, en bekijkt of haalt oudere bestanden op.",
+      "Nieuwe printerpagina: kies per soort document een vaste printer, lade en papier. Websites die je toelaat, drukken dan af zonder afdrukvenster, ook etiketten met een barcode of QR-code en tickets.",
     ],
     fr: [
       "Le programme eID a été réécrit : il est beaucoup plus petit (l'installation passe de 23 à 2 Mo) et utilise moins de mémoire. Une installation existante est mise à jour et garde ses réglages.",
@@ -28,6 +29,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       "Nouvelle page de test pour les appareils qui envoient des mesures par un port COM ou sous forme de fichier dans un dossier.",
       "Les mesures d'un appareil sur un port COM sont transmises aux sites que vous autorisez. Pour un Nidek Tonoref II ou III, les valeurs sont lues par œil.",
       "Les mesures peuvent aussi venir de fichiers dans un dossier, comme le XML d'un Tonoref. Vous choisissez le dossier en parcourant le PC, et pouvez consulter ou récupérer d'anciens fichiers.",
+      "Nouvelle page Imprimantes : choisissez une imprimante, un bac et un papier fixes par type de document. Les sites que vous autorisez impriment alors sans fenêtre d'impression, y compris des étiquettes avec code-barres ou code QR et des tickets.",
     ],
   },
   {

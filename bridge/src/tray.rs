@@ -141,6 +141,7 @@ mod shell {
                     match event.id.as_ref() {
                         "eid" => page("/"),
                         "toestellen" => page("/toestellen"),
+                        "printers" => page("/printers"),
                         "logboek" => logbook.file.iter().for_each(|file| open_url(&RealSystem, &file.display().to_string())),
                         "stoppen" => {
                             logbook.info("dafke-eid gestopt via het icoontje");
@@ -181,9 +182,12 @@ mod shell {
             menu.append(&MenuItem::new(line.replace('&', "&&"), false, None))?;
         }
         menu.append(&PredefinedMenuItem::separator())?;
-        for (id, text, shown) in
-            [("eid", "eID testen", pages), ("toestellen", "Toestellen testen", pages), ("logboek", "Logbestand openen", log)]
-        {
+        for (id, text, shown) in [
+            ("eid", "eID testen", pages),
+            ("toestellen", "Toestellen testen", pages),
+            ("printers", "Printers", pages),
+            ("logboek", "Logbestand openen", log),
+        ] {
             if shown {
                 menu.append(&MenuItem::with_id(id, text, true, None))?;
             }

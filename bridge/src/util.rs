@@ -1,6 +1,9 @@
 //! Kleine hulpjes: hex, base64, tijd en de naam van het platform zoals Node die geeft.
 
+use crate::error::{EidError, Result};
 use base64::Engine;
+use serde_json::Value;
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -23,6 +26,22 @@ pub fn base64(bytes: &[u8]) -> String {
 /// programma niet onbruikbaar maken.
 pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Leest een instellingenbestand (met of zonder BOM); `None` als het niet bestaat.
+pub fn read_json_file(file: &Path) -> Result<Option<Value>> {
+    let wrong = |e: &str| EidError::internal(format!("{}: {e}", file.display()));
+    let text = match std::fs::read_to_string(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        result => result.map_err(|e| wrong(&e.to_string()))?,
+    };
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).map(Some).map_err(|_| wrong("geen geldige JSON"))
+}
+
+pub fn write_json_file(file: &Path, value: &Value) -> Result<()> {
+    let text = serde_json::to_string_pretty(value).unwrap_or_default() + "\n";
+    let result = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(file, text));
+    result.map_err(|e| EidError::internal(format!("Kan {} niet schrijven: {e}", file.display())))
 }
 
 /// Nu, als `2026-12-27T10:20:14.123Z`.

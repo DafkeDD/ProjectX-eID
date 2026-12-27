@@ -13,6 +13,7 @@ use crate::eid::reader::{EidReader, ReaderEvent, ReaderInfo};
 use crate::error::{EidError, Result};
 use crate::logbook::Logbook;
 use crate::origin::{assert_pattern, match_origin};
+use crate::printers::{Job, Label, Printers};
 use crate::util::lock;
 use axum::body::{to_bytes, Body, Bytes};
 use axum::extract::Request;
@@ -31,12 +32,17 @@ use zeroize::{Zeroize, Zeroizing};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TOKEN_HEADER: &str = "x-dafke-eid-token";
 const MAX_BODY_BYTES: usize = 4096;
-const MAX_DEVICES_BODY_BYTES: usize = 64 * 1024;
-/// De pagina om toestellen te testen; bestaat alleen in dit programma, niet in het Node-programma.
-const DEVICES_PAGE: [(&str, &str, &str); 3] = [
+const MAX_JSON_BYTES: usize = 64 * 1024;
+/// Een lange brief met foto's past hierin.
+const MAX_PDF_BYTES: usize = 20 * 1024 * 1024;
+/// De pagina's voor toestellen en printers; bestaan alleen in dit programma, niet in het Node-programma.
+const PAGES: [(&str, &str, &str); 6] = [
     ("/toestellen", "text/html; charset=utf-8", include_str!("devices/page/toestellen.html")),
-    ("/toestellen.css", "text/css; charset=utf-8", include_str!("devices/page/toestellen.css")),
     ("/toestellen.js", "text/javascript; charset=utf-8", include_str!("devices/page/toestellen.js")),
+    ("/printers", "text/html; charset=utf-8", include_str!("printers/page/printers.html")),
+    ("/printers.js", "text/javascript; charset=utf-8", include_str!("printers/page/printers.js")),
+    ("/pagina.css", "text/css; charset=utf-8", include_str!("page/pagina.css")),
+    ("/pagina.js", "text/javascript; charset=utf-8", include_str!("page/pagina.js")),
 ];
 const HEARTBEAT: Duration = Duration::from_secs(15);
 
@@ -45,6 +51,7 @@ type CachedCard = Arc<tokio::sync::Mutex<Option<Value>>>;
 pub struct Bridge {
     reader: EidReader,
     devices: Arc<Devices>,
+    printers: Arc<Printers>,
     config: Resolved,
     port: u16,
     logbook: Arc<Logbook>,
@@ -88,11 +95,11 @@ fn status_for(code: &str) -> StatusCode {
         | "pin-cancelled" | "unsupported-card" => StatusCode::CONFLICT,
         "unauthorized" => StatusCode::UNAUTHORIZED,
         "origin-not-allowed" | "auth-not-allowed" => StatusCode::FORBIDDEN,
-        "not-found" => StatusCode::NOT_FOUND,
+        "not-found" | "print-unknown-kind" => StatusCode::NOT_FOUND,
         "bad-request" => StatusCode::BAD_REQUEST,
-        "folder-unreadable" => StatusCode::CONFLICT,
+        "folder-unreadable" | "printer-missing" | "printer-offline" => StatusCode::CONFLICT,
         "timeout" => StatusCode::GATEWAY_TIMEOUT,
-        "read-failed" | "invalid-data" => StatusCode::BAD_GATEWAY,
+        "read-failed" | "invalid-data" | "print-failed" => StatusCode::BAD_GATEWAY,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -126,6 +133,7 @@ impl Bridge {
     pub async fn start(
         reader: EidReader,
         devices: Arc<Devices>,
+        printers: Arc<Printers>,
         config: Resolved,
         logbook: Arc<Logbook>,
         debug: bool,
@@ -152,6 +160,7 @@ impl Bridge {
             token_hash: config.token.as_deref().map(hash),
             reader: reader.clone(),
             devices,
+            printers,
             config,
             port,
             logbook,
@@ -218,8 +227,10 @@ impl Bridge {
             "/v1/events",
             "/v1/devices/events",
             "/favicon.ico",
-            "/toestellen.css",
+            "/pagina.css",
+            "/pagina.js",
             "/toestellen.js",
+            "/printers.js",
         ]
         .contains(&path.as_str())
         {
@@ -280,18 +291,23 @@ impl Bridge {
                 Some(origin) => self.own_hosts().iter().any(|h| origin.to_lowercase() == format!("http://{h}")),
                 None => site.as_deref() == Some("same-origin"),
             };
-        let for_devices = path == "/v1/devices" || path.starts_with("/v1/devices/");
+        let under = |root: &str| path.strip_prefix(root).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+        let (for_devices, for_print) = (under("/v1/devices"), under("/v1/print"));
         let mut auth_only = false;
         match &origin {
-            // Metingen van toestellen: alleen websites die daar apart voor zijn toegelaten, wat ze ook met de eID mogen.
-            _ if for_devices => match origin.as_ref().filter(|origin| self.devices.allows(origin)) {
-                Some(origin) => *cors = Some(origin.clone()),
-                None => {
-                    let who = origin.as_deref().unwrap_or("(geen origin)");
-                    let reason = format!("{who} is niet toegelaten voor toestellen ({method} {path})");
-                    return refuse("origin-not-allowed", reason, "Deze website mag de toestellen niet gebruiken");
+            // Toestellen en printers hebben elk hun eigen lijst van websites, wat die ook met de eID mogen.
+            _ if for_devices || for_print => {
+                let allows = |origin: &&String| if for_print { self.printers.allows(origin) } else { self.devices.allows(origin) };
+                let what = if for_print { "printers" } else { "toestellen" };
+                match origin.as_ref().filter(allows) {
+                    Some(origin) => *cors = Some(origin.clone()),
+                    None => {
+                        let who = origin.as_deref().unwrap_or("(geen origin)");
+                        let reason = format!("{who} is niet toegelaten voor {what} ({method} {path})");
+                        return refuse("origin-not-allowed", reason, &format!("Deze website mag de {what} niet gebruiken"));
+                    }
                 }
-            },
+            }
             Some(origin) if !own => {
                 let may_read = match_origin(origin, &self.config.origins);
                 auth_only = !may_read && match_origin(origin, &self.config.auth_origins);
@@ -322,10 +338,15 @@ impl Bridge {
             return Ok(reply);
         }
         let method_ok = match path {
-            "/v1/authenticate" | "/v1/test/devices/simulate" | "/v1/test/devices/fetch" | "/v1/test/devices/open" | "/v1/devices/open" => {
-                method == Method::POST
-            }
-            "/v1/test/devices" => method == Method::GET || method == Method::POST,
+            "/v1/authenticate"
+            | "/v1/test/devices/simulate"
+            | "/v1/test/devices/fetch"
+            | "/v1/test/devices/open"
+            | "/v1/devices/open"
+            | "/v1/test/printers/print"
+            | "/v1/print/document"
+            | "/v1/print/label" => method == Method::POST,
+            "/v1/test/devices" | "/v1/test/printers" => method == Method::GET || method == Method::POST,
             _ => method == Method::GET,
         };
         if !method_ok {
@@ -338,7 +359,7 @@ impl Bridge {
             "/" => Some(("text/html; charset=utf-8", include_str!("../gedeeld/testpagina.html"))),
             "/testpage.css" => Some(("text/css; charset=utf-8", include_str!("../gedeeld/testpagina.css"))),
             "/testpage.js" => Some(("text/javascript; charset=utf-8", include_str!("../gedeeld/testpagina.js"))),
-            _ => DEVICES_PAGE.iter().find(|(p, ..)| *p == path).map(|(_, content_type, content)| (*content_type, *content)),
+            _ => PAGES.iter().find(|(p, ..)| *p == path).map(|(_, content_type, content)| (*content_type, *content)),
         };
         if !self.config.testpage && (page.is_some() || path.starts_with("/v1/test/")) {
             return not_found("De testpagina staat uit".into());
@@ -349,7 +370,7 @@ impl Bridge {
                 vec![(header::CONTENT_SECURITY_POLICY, include_str!("../gedeeld/testpagina-csp.txt")), (header::X_FRAME_OPTIONS, "DENY")];
             return Ok(reply);
         }
-        if path == "/v1/test/devices" || path.starts_with("/v1/test/devices/") {
+        if under("/v1/test/devices") || under("/v1/test/printers") {
             // Strenger dan de rest van de testpagina: metingen zijn medische gegevens, en wie een
             // toestel kan instellen, kan bestanden van deze pc lezen.
             if !own || (method == Method::POST && origin.is_none()) {
@@ -357,6 +378,9 @@ impl Bridge {
             }
             if !self.token_ok(headers, path, query) {
                 return refuse("unauthorized", format!("token ontbreekt of klopt niet ({method} {path})"), "Token ontbreekt of klopt niet");
+            }
+            if under("/v1/test/printers") {
+                return self.printers_endpoint(path, query, headers, method, body).await;
             }
             return self.devices_endpoint(path, query, headers, method, body).await;
         }
@@ -371,7 +395,7 @@ impl Bridge {
         }
 
         // 4. Token (de eigen testpagina hoeft het alleen voor de kaart zelf)
-        if !(own && path != "/v1/card" && !for_devices) && !self.token_ok(headers, path, query) {
+        if !(own && path != "/v1/card" && !for_devices && !for_print) && !self.token_ok(headers, path, query) {
             let from = origin.as_ref().map_or(String::new(), |o| format!(" van {o}"));
             let reason = format!("token ontbreekt of klopt niet ({method} {path}{from})");
             return refuse("unauthorized", reason, "Token ontbreekt of klopt niet");
@@ -398,6 +422,8 @@ impl Bridge {
                 Ok(Reply::json(json!({ "ok": true })))
             }
             "/v1/devices/events" => Ok(self.measurement_stream(origin.unwrap_or_default())),
+            "/v1/print" => Ok(Reply::json(self.printers.shared_json())),
+            "/v1/print/document" | "/v1/print/label" => self.print(path, query, headers, body).await,
             "/v1/status" => Ok(Reply::json(status(&self.reader.readers()))),
             "/v1/readers" => Ok(Reply::json(json!({ "readers": readers_json(&self.reader.readers()) }))),
             "/v1/card" => self.card(query).await,
@@ -549,6 +575,53 @@ impl Bridge {
         }
     }
 
+    /// Een opdracht van een website. De inhoud blijft in het geheugen en komt nooit in het logboek.
+    async fn print(&self, path: &str, query: &str, headers: &HeaderMap, body: Body) -> Result<Reply> {
+        let bad = |message: &str| EidError::new("bad-request", message);
+        let printers = self.printers.clone();
+        let amount = |n: Option<u64>| n.and_then(|n| u32::try_from(n).ok()).ok_or_else(|| bad("Geen geldig aantal exemplaren"));
+        if path == "/v1/print/label" {
+            let request = read_json(headers, body).await?;
+            let copies = if request["copies"].is_null() { 1 } else { amount(request["copies"].as_u64())? };
+            let label = Label::from_json(&request)?;
+            blocking(move || printers.print(request["kind"].as_str().unwrap_or(""), &Job::Label(&label), copies)).await?;
+        } else {
+            if !header_text(headers, header::CONTENT_TYPE).unwrap_or_default().to_lowercase().starts_with("application/pdf") {
+                return Err(bad("Verwacht Content-Type: application/pdf"));
+            }
+            let kind = query_param(query, "kind").unwrap_or_default();
+            let copies = query_param(query, "copies").map_or(Ok(1), |n| amount(n.parse().ok()))?;
+            let pdf = to_bytes(body, MAX_PDF_BYTES).await.map_err(|_| bad("De PDF is te groot (hoogstens 20 MB)"))?;
+            blocking(move || printers.print(&kind, &Job::Pdf(&pdf), copies)).await?;
+        }
+        Ok(Reply::json(json!({ "ok": true })))
+    }
+
+    async fn printers_endpoint(&self, path: &str, query: &str, headers: &HeaderMap, method: &Method, body: Body) -> Result<Reply> {
+        let printers = self.printers.clone();
+        if method == Method::POST {
+            let request = read_json(headers, body).await?;
+            let print = path == "/v1/test/printers/print";
+            return blocking(move || {
+                if print {
+                    printers.print_test(request["kind"].as_str().unwrap_or(""))?;
+                    return Ok(Reply::json(json!({ "ok": true })));
+                }
+                printers.set(&request).map(|()| Reply::json(printers.to_json()))
+            })
+            .await;
+        }
+        match path {
+            "/v1/test/printers" => Ok(Reply::json(printers.to_json())),
+            "/v1/test/printers/installed" => Ok(Reply::json(blocking(move || printers.installed()).await?)),
+            "/v1/test/printers/options" => {
+                let printer = query_param(query, "printer").unwrap_or_default();
+                Ok(Reply::json(blocking(move || printers.options(&printer)).await?))
+            }
+            _ => Err(EidError::new("not-found", format!("Onbekend adres: {path}"))),
+        }
+    }
+
     async fn test_endpoint(&self, name: &str, query: &str) -> Result<Option<Reply>> {
         let url = format!("http://127.0.0.1:{}", self.port);
         let log_file = self.logbook.file.as_ref().map(|f| f.display().to_string());
@@ -625,7 +698,7 @@ async fn read_json(headers: &HeaderMap, body: Body) -> Result<Value> {
     if !header_text(headers, header::CONTENT_TYPE).unwrap_or_default().to_lowercase().starts_with("application/json") {
         return Err(bad("Verwacht Content-Type: application/json"));
     }
-    let bytes = to_bytes(body, MAX_DEVICES_BODY_BYTES).await.map_err(|_| bad("Aanvraag te groot"))?;
+    let bytes = to_bytes(body, MAX_JSON_BYTES).await.map_err(|_| bad("Aanvraag te groot"))?;
     serde_json::from_slice(&bytes).map_err(|_| bad("Geen geldige JSON"))
 }
 
@@ -642,17 +715,21 @@ mod tests {
     use super::*;
     use crate::cli::backend;
     use crate::config::Config;
+    use crate::printers::{VirtualPrinters, OFFICE};
     use serialport::{SerialPort, TTYPort};
     use std::io::{Read, Write};
     use std::net::TcpStream;
 
     const APP: &str = "https://app.be";
+    const PRINT_APP: &str = "https://druk.be";
 
     /// Het programma met een virtuele kaartlezer, een nagebootst toestel en `APP` voor toestellen toegelaten.
     struct Program {
         port: u16,
         device: TTYPort,
         devices: Arc<Devices>,
+        printers: Arc<Printers>,
+        spooler: Arc<VirtualPrinters>,
         logbook: Arc<Logbook>,
     }
 
@@ -666,20 +743,28 @@ mod tests {
         ]);
         devices.set(&json!({ "devices": list, "origins": [APP] })).unwrap();
         drop(pc);
+        let spooler = Arc::new(VirtualPrinters::default());
+        let printers = Printers::start(None, spooler.clone(), logbook.clone());
+        let kinds = json!([
+            { "name": "Voorschrift", "type": "document", "printer": OFFICE, "tray": 2 },
+            { "name": "Etiket", "type": "label", "printer": OFFICE, "width": 62, "height": 29 },
+            { "name": "Oud", "type": "document", "printer": "Weg" },
+        ]);
+        printers.set(&json!({ "kinds": kinds, "origins": [PRINT_APP] })).unwrap();
         let origins = Some(vec!["https://eid.be".into()]);
         let config = Config { port: Some(0), origins, token: token.map(String::from), ..Config::default() }.resolve();
         let (send, receive) = std::sync::mpsc::channel();
-        let (thread_devices, thread_logbook) = (devices.clone(), logbook.clone());
+        let (thread_devices, thread_printers, thread_logbook) = (devices.clone(), printers.clone(), logbook.clone());
         std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             runtime.block_on(async {
                 let reader = EidReader::start(backend(true), Duration::from_millis(50), Box::new(|_: &str| {}));
-                let (port, server) = Bridge::start(reader, thread_devices, config, thread_logbook, false).await.unwrap();
+                let (port, server) = Bridge::start(reader, thread_devices, thread_printers, config, thread_logbook, false).await.unwrap();
                 send.send(port).unwrap();
                 server.await;
             });
         });
-        let program = Program { port: receive.recv().unwrap(), device, devices, logbook };
+        let program = Program { port: receive.recv().unwrap(), device, devices, printers, spooler, logbook };
         for _ in 0..500 {
             if program.devices.shared_json()["devices"][0]["connected"] == true {
                 return program;
@@ -702,6 +787,17 @@ mod tests {
             stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             write!(stream, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n{headers}\r\n", self.port).unwrap();
             stream
+        }
+        fn post(&self, path: &str, headers: &str, content_type: &str, body: &str) -> String {
+            let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let host = format!("Host: 127.0.0.1:{}\r\nConnection: close\r\n", self.port);
+            let length = body.len();
+            write!(stream, "POST {path} HTTP/1.1\r\n{host}{headers}Content-Type: {content_type}\r\nContent-Length: {length}\r\n\r\n{body}")
+                .unwrap();
+            let mut text = String::new();
+            stream.read_to_string(&mut text).unwrap();
+            text
         }
         fn get(&self, path: &str, headers: &str) -> String {
             let mut text = String::new();
@@ -884,9 +980,66 @@ mod tests {
     }
 
     #[test]
+    fn toegelaten_website_drukt_af_zonder_venster() {
+        let program = start(None);
+        let list = program.get("/v1/print", &from(PRINT_APP));
+        assert!(list.starts_with("HTTP/1.1 200") && list.contains("access-control-allow-origin: https://druk.be"), "{list}");
+        assert!(list.contains(r#"{"name":"Voorschrift","type":"document"}"#) && !list.contains(OFFICE), "{list}");
+
+        let pdf =
+            |query: &str, content: &str| program.post(&format!("/v1/print/document?{query}"), &from(PRINT_APP), "application/pdf", content);
+        let label = |body: &str| program.post("/v1/print/label", &from(PRINT_APP), "application/json", body);
+        assert!(pdf("kind=Voorschrift&copies=2", "%PDF-1.4 GEHEIM").starts_with("HTTP/1.1 200"));
+        let reply = label(r#"{"kind":"Etiket","lines":["GEHEIM"],"code":{"type":"code128","value":"123"},"copies":3}"#);
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        let jobs = program.spooler.jobs();
+        assert_eq!((jobs.len(), jobs[0].tray, jobs[0].copies, jobs[1].copies), (2, Some(2), 2, 3));
+        assert_eq!(jobs[0].content, b"%PDF-1.4 GEHEIM");
+
+        for (reply, status, code) in [
+            (pdf("kind=Oud", "%PDF-1.4"), 409, "printer-missing"),
+            (pdf("kind=Onbekend", "%PDF-1.4"), 404, "print-unknown-kind"),
+            (pdf("kind=Voorschrift", "GEHEIM"), 400, "bad-request"),
+            (pdf("kind=Voorschrift&copies=500", "%PDF-1.4"), 400, "bad-request"),
+            (pdf("kind=Voorschrift&copies=x", "%PDF-1.4"), 400, "bad-request"),
+            (label(r#"{"kind":"Etiket","lines":["a"],"copies":-1}"#), 400, "bad-request"),
+            (label(r#"{"kind":"Etiket","lines":[]}"#), 400, "bad-request"),
+            (program.post("/v1/print/document?kind=Voorschrift", &from(PRINT_APP), "text/plain", "%PDF-1.4"), 400, "bad-request"),
+        ] {
+            assert!(reply.starts_with(&format!("HTTP/1.1 {status}")) && reply.contains(code), "{reply}");
+        }
+        assert_eq!(program.spooler.jobs().len(), 2);
+        let log = program.logbook.to_json().to_string();
+        assert!(log.contains("Voorschrift") && !log.contains("GEHEIM"), "{log}");
+    }
+
+    #[test]
+    fn andere_websites_drukken_niet_af() {
+        let program = start(None);
+        let own = format!("Origin: http://127.0.0.1:{}\r\n", program.port);
+        // Ook niet wie de eID mag lezen of metingen krijgt.
+        for headers in
+            [from("https://eid.be"), from(APP), from("https://evil.be"), own, "Sec-Fetch-Site: cross-site\r\n".into(), String::new()]
+        {
+            let list = program.get("/v1/print", &headers);
+            let print = program.post("/v1/print/document?kind=Voorschrift", &headers, "application/pdf", "%PDF-1.4");
+            for reply in [list, print] {
+                assert!(reply.starts_with("HTTP/1.1 403") && !reply.contains("allow-origin"), "{headers}: {reply}");
+            }
+        }
+        for path in ["/v1/card", "/v1/devices", "/v1/test/printers", "/v1/test/printers/installed"] {
+            assert!(program.get(path, &from(PRINT_APP)).starts_with("HTTP/1.1 403"), "{path}");
+        }
+        assert!(program.spooler.jobs().is_empty());
+        program.printers.set(&json!({ "origins": [] })).unwrap();
+        assert!(program.get("/v1/print", &from(PRINT_APP)).starts_with("HTTP/1.1 403"));
+    }
+
+    #[test]
     fn token_geldt_ook_voor_toestellen() {
         let program = start(Some("geheim"));
         assert!(program.get("/v1/devices", &from(APP)).starts_with("HTTP/1.1 401"));
+        assert!(program.get("/v1/print", &from(PRINT_APP)).starts_with("HTTP/1.1 401"));
         assert!(program.get("/v1/devices?token=geheim", &from(APP)).starts_with("HTTP/1.1 401"));
         let headers = format!("{}Authorization: Bearer geheim\r\n", from(APP));
         assert!(program.get("/v1/devices", &headers).starts_with("HTTP/1.1 200"));
