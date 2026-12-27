@@ -90,6 +90,7 @@ fn status_for(code: &str) -> StatusCode {
         "origin-not-allowed" | "auth-not-allowed" => StatusCode::FORBIDDEN,
         "not-found" => StatusCode::NOT_FOUND,
         "bad-request" => StatusCode::BAD_REQUEST,
+        "folder-unreadable" => StatusCode::CONFLICT,
         "timeout" => StatusCode::GATEWAY_TIMEOUT,
         "read-failed" | "invalid-data" => StatusCode::BAD_GATEWAY,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
@@ -279,7 +280,7 @@ impl Bridge {
                 Some(origin) => self.own_hosts().iter().any(|h| origin.to_lowercase() == format!("http://{h}")),
                 None => site.as_deref() == Some("same-origin"),
             };
-        let for_devices = path == "/v1/devices" || path == "/v1/devices/events";
+        let for_devices = path == "/v1/devices" || path.starts_with("/v1/devices/");
         let mut auth_only = false;
         match &origin {
             // Metingen van toestellen: alleen websites die daar apart voor zijn toegelaten, wat ze ook met de eID mogen.
@@ -321,7 +322,9 @@ impl Bridge {
             return Ok(reply);
         }
         let method_ok = match path {
-            "/v1/authenticate" | "/v1/test/devices/simulate" => method == Method::POST,
+            "/v1/authenticate" | "/v1/test/devices/simulate" | "/v1/test/devices/fetch" | "/v1/test/devices/open" | "/v1/devices/open" => {
+                method == Method::POST
+            }
             "/v1/test/devices" => method == Method::GET || method == Method::POST,
             _ => method == Method::GET,
         };
@@ -355,7 +358,7 @@ impl Bridge {
             if !self.token_ok(headers, path, query) {
                 return refuse("unauthorized", format!("token ontbreekt of klopt niet ({method} {path})"), "Token ontbreekt of klopt niet");
             }
-            return self.devices_endpoint(path, headers, method, body).await;
+            return self.devices_endpoint(path, query, headers, method, body).await;
         }
         if let Some(name) = path.strip_prefix("/v1/test/") {
             if !own && (origin.is_some() || site.is_some()) {
@@ -382,6 +385,18 @@ impl Bridge {
         // 5. Routes
         match path {
             "/v1/devices" => Ok(Reply::json(self.devices.shared_json())),
+            "/v1/devices/open" => {
+                // Enkel de naam die de gebruiker aan de map gaf; een pad kan een website niet meegeven.
+                let request = read_json(headers, body).await?;
+                let devices = self.devices.clone();
+                let open = move || devices.open_folder(request["device"].as_str().unwrap_or(""));
+                // De uitleg bevat het pad van de map, en dat gaat een website niet aan.
+                blocking(open).await.map_err(|e| match e.code {
+                    "bad-request" => e,
+                    code => EidError::new(code, "De map openen lukt niet. Kijk op de toestellenpagina van het programma waarom"),
+                })?;
+                Ok(Reply::json(json!({ "ok": true })))
+            }
             "/v1/devices/events" => Ok(self.measurement_stream(origin.unwrap_or_default())),
             "/v1/status" => Ok(Reply::json(status(&self.reader.readers()))),
             "/v1/readers" => Ok(Reply::json(json!({ "readers": readers_json(&self.reader.readers()) }))),
@@ -487,18 +502,38 @@ impl Bridge {
         }
     }
 
-    async fn devices_endpoint(&self, path: &str, headers: &HeaderMap, method: &Method, body: Body) -> Result<Reply> {
+    async fn devices_endpoint(&self, path: &str, query: &str, headers: &HeaderMap, method: &Method, body: Body) -> Result<Reply> {
         let devices = self.devices.clone();
         if method == Method::POST {
             let request = read_json(headers, body).await?;
-            if path == "/v1/test/devices/simulate" {
-                devices.simulate(request["device"].as_str().unwrap_or(""), request["text"].as_str().unwrap_or(""))?;
-                return Ok(Reply::json(json!({ "ok": true })));
-            }
-            return blocking(move || devices.set(&request).map(|()| Reply::json(devices.to_json()))).await;
+            let path = path.to_string();
+            return blocking(move || {
+                let text = |key: &str| request[key].as_str().unwrap_or("");
+                match path.as_str() {
+                    "/v1/test/devices/simulate" => devices.simulate(text("device"), text("text"))?,
+                    "/v1/test/devices/fetch" => devices.fetch_file(text("device"), text("file"))?,
+                    "/v1/test/devices/open" => devices.open_folder(text("device"))?,
+                    _ => return devices.set(&request).map(|()| Reply::json(devices.to_json())),
+                }
+                Ok(Reply::json(json!({ "ok": true })))
+            })
+            .await;
         }
+        let param = |name: &str| query_param(query, name).unwrap_or_default();
         match path {
             "/v1/test/devices" => Ok(Reply::json(devices.to_json())),
+            "/v1/test/devices/browse" => {
+                let folder = param("path");
+                Ok(Reply::json(blocking(move || devices.browse(&folder)).await?))
+            }
+            "/v1/test/devices/files" => {
+                let device = param("device");
+                Ok(Reply::json(blocking(move || devices.files(&device)).await?))
+            }
+            "/v1/test/devices/file" => {
+                let (device, file) = (param("device"), param("file"));
+                Ok(Reply::json(blocking(move || devices.view_file(&device, &file)).await?))
+            }
             "/v1/test/devices/ports" => Ok(Reply::json(blocking(|| Ok(devices::ports())).await?)),
             "/v1/test/devices/events" => {
                 let events = devices.events.subscribe();
@@ -696,7 +731,12 @@ mod tests {
         let mut program = start(None);
         let list = program.get("/v1/devices", &from(APP));
         assert!(list.starts_with("HTTP/1.1 200") && list.contains("access-control-allow-origin: https://app.be"), "{list}");
-        assert!(list.contains(r#"{"devices":[{"name":"Tonoref","connected":true},{"name":"Weg","connected":false}]}"#), "{list}");
+        assert!(
+            list.contains(
+                r#"{"devices":[{"name":"Tonoref","type":"serial","connected":true},{"name":"Weg","type":"serial","connected":false}]}"#
+            ),
+            "{list}"
+        );
 
         let mut stream = program.open("/v1/devices/events", &from(APP));
         read_until(&mut stream, "event: devices");
@@ -755,6 +795,76 @@ mod tests {
         assert!(text.contains("event: rejected") && !text.contains("measurement") && !text.contains("05.25"), "{text}");
         let log = program.logbook.to_json().to_string();
         assert!(log.contains("meting geweigerd, de meting is afgebroken") && !log.contains("5.25"), "{log}");
+    }
+
+    #[test]
+    fn bestand_uit_een_map_komt_in_dezelfde_vorm_aan() {
+        use crate::devices::{tonoref_sample, tonoref_xml_sample};
+        let dir = std::env::temp_dir().join(format!("dafke-eid-website-map-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut program = start(None);
+        let mut list = program.devices.to_json()["devices"].clone();
+        list[0]["model"] = "tonoref".into();
+        list[1] = json!({ "name": "Tonoref XML", "type": "folder", "model": "tonoref", "path": dir.display().to_string() });
+        program.devices.set(&json!({ "devices": list })).unwrap();
+        for _ in 0..500 {
+            if program.devices.shared_json()["devices"].as_array().unwrap().iter().all(|d| d["connected"] == true) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut stream = program.open("/v1/devices/events", &from(APP));
+        read_until(&mut stream, "event: devices");
+        let mut values = |part: &str| {
+            let text = read_until(&mut stream, part);
+            let line = text.lines().rev().find_map(|l| l.strip_prefix("data: ")).unwrap().to_string();
+            serde_json::from_str::<Value>(&line).unwrap()
+        };
+        program.device.write_all(&tonoref_sample()).unwrap();
+        let serial = values("}}\n\n");
+        let start = Instant::now();
+        std::fs::write(dir.join("Janssens.xml"), tonoref_xml_sample()).unwrap();
+        let file = values("}}\n\n");
+        assert!(start.elapsed() < Duration::from_secs(3));
+        assert_eq!((&serial["device"], &file["device"]), (&json!("Tonoref"), &json!("Tonoref XML")));
+        assert!(serial["measurement"]["right"]["refraction"]["sphere"] == 1.0 && serial["measurement"] == file["measurement"]);
+
+        // Een half bestand komt nooit half door.
+        std::fs::write(dir.join("Peeters.xml"), &tonoref_xml_sample()[..2000]).unwrap();
+        let rejected = values("onleesbaar\"}\n\n");
+        assert!(rejected["problem"].is_string() && rejected.get("text").is_none() && rejected.get("measurement").is_none());
+
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "niets gewijzigd of verwijderd");
+        let log = program.logbook.to_json().to_string();
+        assert!(!["Janssens", "Peeters", "5.25", "TONOREF3"].iter().any(|s| log.contains(s)), "{log}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn website_opent_alleen_een_ingestelde_map_op_naam() {
+        let program = start(None);
+        let missing = "/tmp/dafke-eid-geheim-pad";
+        program
+            .devices
+            .set(&json!({ "devices": [{ "name": "Map", "type": "folder", "path": missing }, { "name": "Tonoref", "type": "serial", "port": "x" }] }))
+            .unwrap();
+        let post = |origin: &str, body: &str| {
+            let mut stream = TcpStream::connect(("127.0.0.1", program.port)).unwrap();
+            let head =
+                format!("POST /v1/devices/open HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n{}", program.port, from(origin));
+            write!(stream, "{head}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            let mut text = String::new();
+            stream.read_to_string(&mut text).unwrap();
+            text
+        };
+        assert!(post("https://eid.be", r#"{"device":"Map"}"#).starts_with("HTTP/1.1 403"));
+        for body in [r#"{"device":"/tmp"}"#, r#"{"device":"../tmp"}"#, r#"{"path":"/tmp"}"#, r#"{"device":"Tonoref"}"#, "{}"] {
+            assert!(post(APP, body).starts_with("HTTP/1.1 400"), "{body}");
+        }
+        let reply = post(APP, r#"{"device":"Map"}"#);
+        assert!(reply.starts_with("HTTP/1.1 409") && !reply.contains("geheim-pad"), "{reply}");
+        assert!(program.get("/v1/devices/open", &from(APP)).starts_with("HTTP/1.1 404"), "enkel met POST");
     }
 
     #[test]

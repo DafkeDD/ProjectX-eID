@@ -20,12 +20,14 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       "Nieuw icoontje naast de klok: je ziet of het programma draait en of je kaart in de lezer zit, en je opent er de testpagina's.",
       "Nieuwe testpagina voor toestellen die metingen sturen via een COM-poort of als bestand in een map.",
       "Metingen van een toestel op een COM-poort gaan naar de websites die je daarvoor toelaat. Van een Nidek Tonoref II of III worden de waarden per oog gelezen.",
+      "Metingen kunnen ook uit bestanden in een map komen, zoals de XML van een Tonoref. Je kiest de map door te bladeren, en bekijkt of haalt oudere bestanden op.",
     ],
     fr: [
       "Le programme eID a été réécrit : il est beaucoup plus petit (l'installation passe de 23 à 2 Mo) et utilise moins de mémoire. Une installation existante est mise à jour et garde ses réglages.",
       "Nouvelle icône à côté de l'horloge : elle indique si le programme tourne et si votre carte est dans le lecteur, et ouvre les pages de test.",
       "Nouvelle page de test pour les appareils qui envoient des mesures par un port COM ou sous forme de fichier dans un dossier.",
       "Les mesures d'un appareil sur un port COM sont transmises aux sites que vous autorisez. Pour un Nidek Tonoref II ou III, les valeurs sont lues par œil.",
+      "Les mesures peuvent aussi venir de fichiers dans un dossier, comme le XML d'un Tonoref. Vous choisissez le dossier en parcourant le PC, et pouvez consulter ou récupérer d'anciens fichiers.",
     ],
   },
   {
