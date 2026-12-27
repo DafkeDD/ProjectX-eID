@@ -1,0 +1,480 @@
+//! De bridge: een kleine HTTP-server op 127.0.0.1 voor toegelaten websites. Zelfde protocol en
+//! dezelfde controles, in dezelfde volgorde, als `packages/eid/src/node/bridge.ts`:
+//! - Host moet loopback met onze poort zijn (tegen DNS-rebinding);
+//! - Origin moet toegelaten zijn, anders 403 zonder CORS-headers;
+//! - zonder Origin: alleen als de browser zegt dat het geen cross-site verzoek is;
+//! - optioneel token; Cache-Control: no-store; nooit gegevens of querystring loggen.
+
+use crate::config::Resolved;
+use crate::eid::card::{check_nonce, valid_pin, PIN_MAX, PIN_MIN};
+use crate::eid::diagnose::{diagnose_reader, platform_line};
+use crate::eid::reader::{EidReader, ReaderEvent, ReaderInfo};
+use crate::error::{EidError, Result};
+use crate::logbook::Logbook;
+use crate::origin::{assert_pattern, match_origin};
+use crate::util::lock;
+use axum::body::{to_bytes, Body, Bytes};
+use axum::extract::Request;
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
+use axum::response::Response;
+use axum::Router;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::broadcast;
+use zeroize::{Zeroize, Zeroizing};
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+const TOKEN_HEADER: &str = "x-dafke-eid-token";
+const MAX_BODY_BYTES: usize = 4096;
+const HEARTBEAT: Duration = Duration::from_secs(15);
+
+type CachedCard = Arc<tokio::sync::Mutex<Option<Value>>>;
+
+pub struct Bridge {
+    reader: EidReader,
+    config: Resolved,
+    port: u16,
+    logbook: Arc<Logbook>,
+    token_hash: Option<[u8; 32]>,
+    /// Uitgelezen kaarten per lezer, tot de kaart eruit gaat.
+    cache: Mutex<HashMap<String, CachedCard>>,
+    events: broadcast::Sender<ReaderEvent>,
+    debug: bool,
+}
+
+/// Antwoord met alleen vaste headers; `respond` voegt CORS toe.
+struct Reply {
+    status: StatusCode,
+    content_type: Option<&'static str>,
+    headers: Vec<(HeaderName, &'static str)>,
+    body: Body,
+}
+
+impl Reply {
+    fn new(status: StatusCode, content_type: &'static str, body: impl Into<Body>) -> Self {
+        Self { status, content_type: Some(content_type), headers: vec![], body: body.into() }
+    }
+    fn json(value: Value) -> Self {
+        Self::new(StatusCode::OK, "application/json; charset=utf-8", value.to_string())
+    }
+    fn empty() -> Self {
+        Self { status: StatusCode::NO_CONTENT, content_type: None, headers: vec![], body: Body::empty() }
+    }
+    fn error(error: &EidError) -> Self {
+        let mut body = json!({ "error": { "code": error.code, "message": error.message } });
+        if let Some(tries) = error.tries_left {
+            body["error"]["triesLeft"] = tries.into();
+        }
+        Self { status: status_for(error.code), ..Self::json(body) }
+    }
+}
+
+fn status_for(code: &str) -> StatusCode {
+    match code {
+        "no-reader" | "no-card" | "not-eid" | "card-removed" | "card-busy" | "aborted" | "pin-incorrect" | "pin-blocked"
+        | "pin-cancelled" | "unsupported-card" => StatusCode::CONFLICT,
+        "unauthorized" => StatusCode::UNAUTHORIZED,
+        "origin-not-allowed" | "auth-not-allowed" => StatusCode::FORBIDDEN,
+        "not-found" => StatusCode::NOT_FOUND,
+        "bad-request" => StatusCode::BAD_REQUEST,
+        "timeout" => StatusCode::GATEWAY_TIMEOUT,
+        "read-failed" | "invalid-data" => StatusCode::BAD_GATEWAY,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+/// Waarde van een header. Komt ze meermaals voor, dan samengevoegd (en dus nooit toegelaten als Origin of Host).
+fn header_text(headers: &HeaderMap, name: impl header::AsHeaderName) -> Option<String> {
+    let values: Vec<_> = headers.get_all(name).iter().map(|v| String::from_utf8_lossy(v.as_bytes())).collect();
+    (!values.is_empty()).then(|| values.join(", "))
+}
+
+fn query_param(query: &str, name: &str) -> Option<String> {
+    form_urlencoded::parse(query.as_bytes()).find(|(key, _)| key == name).map(|(_, value)| value.into_owned())
+}
+
+fn hash(text: &str) -> [u8; 32] {
+    Sha256::digest(text.as_bytes()).into()
+}
+
+/// Vergelijkt zonder vroeg te stoppen, zodat de duur niets verraadt.
+fn same_hash(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    a.iter().zip(b).fold(0, |diff, (x, y)| diff | (x ^ y)) == 0
+}
+
+/// Blokkerend werk (PC/SC) op een eigen draad.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| Err(EidError::internal("Onverwachte fout")))
+}
+
+impl Bridge {
+    /// Start de server en geeft de poort en een taak die blijft draaien.
+    pub async fn start(
+        reader: EidReader,
+        config: Resolved,
+        logbook: Arc<Logbook>,
+        debug: bool,
+    ) -> Result<(u16, impl std::future::Future<Output = ()>)> {
+        config.origins.iter().chain(&config.auth_origins).try_for_each(|p| assert_pattern(p))?;
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port)).await.map_err(|e| {
+            EidError::internal(match e.kind() {
+                std::io::ErrorKind::AddrInUse => format!("Poort {} is al in gebruik. Draait dafke-eid al?", config.port),
+                _ => format!("Kan niet luisteren op poort {}: {e}", config.port),
+            })
+        })?;
+        let port = listener.local_addr().map_err(|e| EidError::internal(e.to_string()))?.port();
+
+        let mut started = format!("dafke-eid {VERSION} gestart op http://127.0.0.1:{port}; toegelaten: {}", config.origins.join(", "));
+        if !config.auth_origins.is_empty() {
+            started += &format!("; aanmelden: {}", config.auth_origins.join(", "));
+        }
+        if config.token.is_some() {
+            started += "; token vereist";
+        }
+        logbook.info(&started);
+
+        let bridge = Arc::new(Self {
+            token_hash: config.token.as_deref().map(hash),
+            reader: reader.clone(),
+            config,
+            port,
+            logbook,
+            cache: Mutex::default(),
+            events: broadcast::channel(64).0,
+            debug,
+        });
+        let listening = bridge.clone();
+        reader.on_event(move |event| listening.on_reader_event(event));
+        let app = Router::new().fallback(move |request: Request| bridge.clone().respond(request));
+        Ok((port, async move {
+            let _ = axum::serve(listener, app).await;
+        }))
+    }
+
+    fn on_reader_event(&self, event: &ReaderEvent) {
+        let name = event.reader();
+        self.logbook.info(&match event {
+            ReaderEvent::CardInserted(..) => format!("Kaart ingestoken in \"{name}\""),
+            ReaderEvent::CardRemoved(_) => format!("Kaart verwijderd uit \"{name}\""),
+            ReaderEvent::ReaderAdded(_) => format!("Kaartlezer aangesloten: \"{name}\""),
+            ReaderEvent::ReaderRemoved(_) => format!("Kaartlezer verwijderd: \"{name}\""),
+        });
+        lock(&self.cache).remove(name);
+        let _ = self.events.send(event.clone()); // niemand luistert: ook goed
+    }
+
+    async fn respond(self: Arc<Self>, request: Request) -> Response {
+        let start = Instant::now();
+        let method = request.method().clone();
+        let path = request.uri().path().to_string();
+        let origin = header_text(request.headers(), header::ORIGIN);
+
+        let mut cors = None;
+        let reply = self.handle(request, &mut cors).await.unwrap_or_else(|e| Reply::error(&e));
+        let status = reply.status.as_u16();
+
+        let mut response = Response::new(reply.body);
+        *response.status_mut() = reply.status;
+        let headers = response.headers_mut();
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+        headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+        if let Some(content_type) = reply.content_type {
+            headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+        }
+        if let Some(allowed) = cors.and_then(|o: String| HeaderValue::from_str(&o).ok()) {
+            headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed);
+            headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+        }
+        for (name, value) in reply.headers {
+            headers.insert(name, HeaderValue::from_static(value));
+        }
+
+        let ms = start.elapsed().as_millis();
+        if self.debug {
+            eprintln!("[debug] {method} {path} {status} {ms}ms");
+        }
+        // Bestanden van de testpagina en het logboek zelf niet loggen (ruis).
+        if !["/v1/test/log", "/testpage.css", "/testpage.js", "/v1/events", "/favicon.ico"].contains(&path.as_str()) {
+            let level = if status >= 500 {
+                "error"
+            } else if status >= 400 {
+                "warn"
+            } else {
+                "info"
+            };
+            let from = origin.map_or(String::new(), |o| format!(" van {o}"));
+            self.logbook.add(level, &format!("{method} {path} → {status} ({ms} ms){from}"));
+        }
+        response
+    }
+
+    fn own_hosts(&self) -> [String; 3] {
+        ["127.0.0.1", "localhost", "[::1]"].map(|host| format!("{host}:{}", self.port))
+    }
+
+    fn token_ok(&self, headers: &HeaderMap, path: &str, query: &str) -> bool {
+        let Some(expected) = &self.token_hash else { return true };
+        let given = header_text(headers, header::AUTHORIZATION)
+            .and_then(|a| a.strip_prefix("Bearer ").map(String::from))
+            .or_else(|| header_text(headers, TOKEN_HEADER))
+            // EventSource kan geen headers zetten: alleen daar mag het token in de URL.
+            .or_else(|| if path == "/v1/events" { query_param(query, "token") } else { None });
+        given.is_some_and(|token| same_hash(&hash(&token), expected))
+    }
+
+    async fn handle(&self, request: Request, cors: &mut Option<String>) -> Result<Reply> {
+        let (parts, body) = request.into_parts();
+        let (method, headers) = (&parts.method, &parts.headers);
+        let (path, query) = (parts.uri.path(), parts.uri.query().unwrap_or(""));
+        let origin = header_text(headers, header::ORIGIN);
+        let site = header_text(headers, "sec-fetch-site");
+        let not_found = |message: String| Err(EidError::new("not-found", message));
+        let refuse = |code: &'static str, reason: String, message: &str| {
+            self.logbook.warn(&format!("Geweigerd: {reason}"));
+            Err(EidError::new(code, message))
+        };
+
+        // 1. Host (DNS-rebinding)
+        let host = header_text(headers, header::HOST).unwrap_or_default().to_lowercase();
+        if !self.own_hosts().contains(&host) {
+            return Err(EidError::new("unauthorized", "Ongeldige Host-header"));
+        }
+
+        // 2. Origin (lezen: origins; aanmelden: auth_origins)
+        let own = self.config.testpage
+            && match &origin {
+                Some(origin) => self.own_hosts().iter().any(|h| origin.to_lowercase() == format!("http://{h}")),
+                None => site.as_deref() == Some("same-origin"),
+            };
+        let mut auth_only = false;
+        match &origin {
+            Some(origin) if !own => {
+                let may_read = match_origin(origin, &self.config.origins);
+                auth_only = !may_read && match_origin(origin, &self.config.auth_origins);
+                if !may_read && !auth_only {
+                    let reason = format!("{origin} staat niet in de lijst van toegelaten websites ({method} {path})");
+                    return refuse("origin-not-allowed", reason, "Deze website mag de eID-lezer niet gebruiken");
+                }
+                *cors = Some(origin.clone());
+            }
+            None if !matches!(site.as_deref(), None | Some("none" | "same-origin")) => {
+                let reason = format!("cross-site verzoek zonder Origin ({method} {path})");
+                return refuse("origin-not-allowed", reason, "Cross-site verzoek zonder Origin");
+            }
+            _ => {}
+        }
+
+        // 3. Preflight (CORS + Private Network Access)
+        if method == Method::OPTIONS {
+            let mut reply = Reply::empty();
+            reply.headers = vec![
+                (header::ACCESS_CONTROL_ALLOW_METHODS, "GET, POST, OPTIONS"),
+                (header::ACCESS_CONTROL_ALLOW_HEADERS, "authorization, content-type, x-dafke-eid-token"),
+                (header::ACCESS_CONTROL_MAX_AGE, "600"),
+            ];
+            if header_text(headers, "access-control-request-private-network").as_deref() == Some("true") {
+                reply.headers.push((HeaderName::from_static("access-control-allow-private-network"), "true"));
+            }
+            return Ok(reply);
+        }
+        if method != if path == "/v1/authenticate" { Method::POST } else { Method::GET } {
+            return not_found(format!("Methode {method} niet ondersteund voor {path}"));
+        }
+
+        // Testpagina en haar bestanden (geen persoonsgegevens; navigeren stuurt geen Origin).
+        let page = match path {
+            "/favicon.ico" => return Ok(Reply::empty()),
+            "/" => Some(("text/html; charset=utf-8", include_str!("../gedeeld/testpagina.html"))),
+            "/testpage.css" => Some(("text/css; charset=utf-8", include_str!("../gedeeld/testpagina.css"))),
+            "/testpage.js" => Some(("text/javascript; charset=utf-8", include_str!("../gedeeld/testpagina.js"))),
+            _ => None,
+        };
+        if !self.config.testpage && (page.is_some() || path.starts_with("/v1/test/")) {
+            return not_found("De testpagina staat uit".into());
+        }
+        if let Some((content_type, content)) = page {
+            let mut reply = Reply::new(StatusCode::OK, content_type, content);
+            reply.headers =
+                vec![(header::CONTENT_SECURITY_POLICY, include_str!("../gedeeld/testpagina-csp.txt")), (header::X_FRAME_OPTIONS, "DENY")];
+            return Ok(reply);
+        }
+        if let Some(name) = path.strip_prefix("/v1/test/") {
+            if !own && (origin.is_some() || site.is_some()) {
+                return Err(EidError::new("origin-not-allowed", "Alleen voor de testpagina"));
+            }
+            return match self.test_endpoint(name, query).await? {
+                Some(reply) => Ok(reply),
+                None => not_found(format!("Onbekend adres: {path}")),
+            };
+        }
+
+        // 4. Token (de eigen testpagina hoeft het alleen voor de kaart zelf)
+        if !(own && path != "/v1/card") && !self.token_ok(headers, path, query) {
+            let from = origin.as_ref().map_or(String::new(), |o| format!(" van {o}"));
+            let reason = format!("token ontbreekt of klopt niet ({method} {path}{from})");
+            return refuse("unauthorized", reason, "Token ontbreekt of klopt niet");
+        }
+        // Een website die alleen mag aanmelden, krijgt geen kaartgegevens.
+        if auth_only && !["/v1/status", "/v1/readers", "/v1/events", "/v1/authenticate"].contains(&path) {
+            let reason = format!("{} mag alleen aanmelden, niet {path}", origin.unwrap_or_default());
+            return refuse("origin-not-allowed", reason, "Deze website mag alleen aanmelden");
+        }
+
+        // 5. Routes
+        match path {
+            "/v1/status" => Ok(Reply::json(status(&self.reader.readers()))),
+            "/v1/readers" => Ok(Reply::json(json!({ "readers": readers_json(&self.reader.readers()) }))),
+            "/v1/card" => self.card(query).await,
+            "/v1/events" => Ok(self.event_stream()),
+            "/v1/authenticate" => {
+                let allowed = origin.as_ref().filter(|o| own || match_origin(o, &self.config.auth_origins));
+                let Some(origin) = allowed else {
+                    let who = origin.as_deref().unwrap_or("(geen origin)");
+                    let reason = format!("aanmelden door {who} is niet toegelaten");
+                    return refuse("auth-not-allowed", reason, "Deze website mag niet aanmelden met de eID");
+                };
+                let content_type = header_text(headers, header::CONTENT_TYPE).unwrap_or_default();
+                if !content_type.to_lowercase().starts_with("application/json") {
+                    return Err(EidError::new("bad-request", "Verwacht Content-Type: application/json"));
+                }
+                self.authenticate(origin, body).await
+            }
+            _ => not_found(format!("Onbekend adres: {path}")),
+        }
+    }
+
+    async fn card(&self, query: &str) -> Result<Reply> {
+        let name = self.reader.resolve(query_param(query, "reader").as_deref())?;
+        // Gelijktijdige aanvragen wachten op dezelfde uitlezing. Gaat de kaart eruit, dan verdwijnt
+        // dit vakje uit de cache en leest de volgende aanvraag opnieuw.
+        let slot = lock(&self.cache).entry(name.clone()).or_default().clone();
+        let mut cached = slot.lock().await;
+        let mut card = match &*cached {
+            Some(card) => card.clone(),
+            None => {
+                let (reader, reader_name) = (self.reader.clone(), name.clone());
+                cached.insert(blocking(move || reader.read(&reader_name, true)).await?).clone()
+            }
+        };
+        if matches!(query_param(query, "photo").as_deref(), Some("0" | "false")) {
+            card.as_object_mut().map(|c| c.shift_remove("photo"));
+        }
+        Ok(Reply::json(json!({ "reader": name, "card": card })))
+    }
+
+    fn event_stream(&self) -> Reply {
+        let (readers, events) = self.reader.snapshot(|| self.events.subscribe());
+        let first = format!("retry: 2000\n\nevent: status\ndata: {}\n\n", status(&readers));
+        let stream = futures_util::stream::unfold((Some(first), events), |(first, mut events)| async move {
+            let chunk = match first {
+                Some(first) => first,
+                None => match tokio::time::timeout(HEARTBEAT, events.recv()).await {
+                    Err(_) => ": ping\n\n".to_string(),
+                    Ok(Ok(event)) => format!("event: {}\ndata: {}\n\n", event.kind(), event.to_json()),
+                    // Te ver achter: sluiten, de browser verbindt opnieuw en krijgt de volledige status.
+                    Ok(Err(_)) => return None,
+                },
+            };
+            Some((Ok::<_, Infallible>(Bytes::from(chunk)), (None, events)))
+        });
+        Reply::new(StatusCode::OK, "text/event-stream; charset=utf-8", Body::from_stream(stream))
+    }
+
+    /// De ondertekende origin komt van de browser (Origin-header), nooit uit de body.
+    async fn authenticate(&self, origin: &str, body: Body) -> Result<Reply> {
+        let bad = |message: String| EidError::new("bad-request", message);
+        let bytes = to_bytes(body, MAX_BODY_BYTES).await.map_err(|_| bad("Aanvraag te groot".into()))?;
+        let parsed = serde_json::from_slice::<Value>(&bytes);
+        if let Ok(mut buffer) = bytes.try_into_mut() {
+            buffer.zeroize(); // bevat de PIN
+        }
+        let mut request = parsed.map_err(|_| bad("Geen geldige JSON".into()))?;
+        let fields = request.as_object_mut().ok_or_else(|| bad("Verwacht een JSON-object".into()))?;
+        let mut text = |key: &str| match fields.remove(key) {
+            Some(Value::String(text)) => Some(text),
+            _ => None,
+        };
+        let pin = Zeroizing::new(text("pin").unwrap_or_default());
+        if !valid_pin(&pin) {
+            return Err(bad(format!("Een PIN heeft {PIN_MIN} tot {PIN_MAX} cijfers")));
+        }
+        let nonce = text("nonce").unwrap_or_default();
+        check_nonce(&nonce)?;
+        let name = self.reader.resolve(text("reader").as_deref())?;
+
+        self.logbook.info(&format!("Aanmelden gevraagd door {origin} op \"{name}\""));
+        let (reader, reader_name, signed_origin) = (self.reader.clone(), name.clone(), origin.to_lowercase());
+        match blocking(move || reader.authenticate(&reader_name, &pin, &signed_origin, &nonce)).await {
+            Ok(token) => {
+                self.logbook.info(&format!("Aanmelden gelukt voor {origin} ({})", token["algorithm"].as_str().unwrap_or("?")));
+                Ok(Reply::json(json!({ "reader": name, "token": token })))
+            }
+            Err(e) => {
+                let left = e.tries_left.map_or(String::new(), |n| format!(" (nog {n})"));
+                self.logbook.warn(&format!("Aanmelden mislukt voor {origin}: {}{left}", e.code));
+                Err(e)
+            }
+        }
+    }
+
+    async fn test_endpoint(&self, name: &str, query: &str) -> Result<Option<Reply>> {
+        let url = format!("http://127.0.0.1:{}", self.port);
+        let log_file = self.logbook.file.as_ref().map(|f| f.display().to_string());
+        let c = &self.config;
+        Ok(Some(match name {
+            "info" => {
+                let mut info = json!({
+                    "version": VERSION,
+                    "protocol": 1,
+                    "url": url,
+                    "origins": c.origins,
+                    "authOrigins": c.auth_origins,
+                    "tokenRequired": c.token.is_some(),
+                    "platform": platform_line(),
+                });
+                if let Some(file) = log_file {
+                    info["logFile"] = file.into();
+                }
+                Reply::json(info)
+            }
+            "log" => Reply::json(json!({ "entries": self.logbook.to_json() })),
+            "check-origin" => {
+                let candidate = query_param(query, "origin").unwrap_or_default();
+                let candidate = candidate.trim().trim_end_matches('/');
+                Reply::json(json!({
+                    "origin": candidate,
+                    "allowed": match_origin(candidate, &c.origins),
+                    "authAllowed": match_origin(candidate, &c.auth_origins),
+                    "origins": c.origins,
+                    "authOrigins": c.auth_origins,
+                }))
+            }
+            "diag" => {
+                let mut info = vec![
+                    format!("Adres: {url}"),
+                    format!("Toegelaten websites: {}", c.origins.join(", ")),
+                    format!("Token vereist: {}", if c.token.is_some() { "ja" } else { "nee" }),
+                    "Testpagina: aan".to_string(),
+                ];
+                info.extend(log_file.map(|f| format!("Logbestand: {f}")));
+                let reader = self.reader.clone();
+                let text = blocking(move || Ok(diagnose_reader(&reader, VERSION, &info))).await?;
+                Reply::new(StatusCode::OK, "text/plain; charset=utf-8", text)
+            }
+            _ => return Ok(None),
+        }))
+    }
+}
+
+fn readers_json(readers: &[ReaderInfo]) -> Value {
+    readers.iter().map(ReaderInfo::to_json).collect()
+}
+
+fn status(readers: &[ReaderInfo]) -> Value {
+    json!({ "name": "dafke-eid", "version": VERSION, "protocol": 1, "readers": readers_json(readers) })
+}

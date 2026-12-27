@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>DafkeDD eID — testpagina</title>
+<link rel="stylesheet" href="/testpage.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>DafkeDD eID</h1>
+    <p class="muted" id="version">Testpagina van de eID-lezer op deze computer.</p>
+  </header>
+
+  <section class="panel" aria-labelledby="h-status">
+    <h2 id="h-status">Status</h2>
+    <dl id="status"><dt>Verbinding</dt><dd id="conn">Verbinden…</dd></dl>
+  </section>
+
+  <section class="panel" aria-labelledby="h-readers">
+    <h2 id="h-readers">Kaartlezers</h2>
+    <ul id="readers" class="list"><li class="muted">Laden…</li></ul>
+  </section>
+
+  <section class="panel" aria-labelledby="h-read">
+    <h2 id="h-read">Test lezen</h2>
+    <p class="muted">Leest de kaart en toont de gegevens hier, in deze browser. Er wordt niets opgeslagen of gelogd.</p>
+    <div class="row" id="token-row" hidden>
+      <label for="token">Token</label>
+      <input id="token" type="password" autocomplete="off">
+    </div>
+    <div class="row">
+      <button id="read" type="button">Test lezen</button>
+      <label class="check"><input id="full" type="checkbox"> Toon alles</label>
+    </div>
+    <p id="read-status" class="muted" aria-live="polite"></p>
+    <div id="card" class="card" hidden>
+      <img id="photo" alt="Pasfoto" hidden>
+      <dl id="card-data"></dl>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-auth">
+    <h2 id="h-auth">Test aanmelden</h2>
+    <p class="muted">Controleert je PIN en laat de kaart een test-uitdaging ondertekenen. De PIN wordt niet bewaard of gelogd. Let op: na 3 verkeerde pogingen is je PIN geblokkeerd.</p>
+    <div class="row">
+      <label for="pin">PIN</label>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" pattern="[0-9]*">
+      <button id="auth" type="button">Test aanmelden</button>
+    </div>
+    <p id="auth-status" aria-live="polite"></p>
+    <dl id="auth-data" hidden></dl>
+  </section>
+
+  <section class="panel" aria-labelledby="h-origin">
+    <h2 id="h-origin">Website testen</h2>
+    <p class="muted">Mag deze website de eID-lezer gebruiken?</p>
+    <div class="row">
+      <input id="origin" type="url" placeholder="https://app.voorbeeld.be" aria-label="Adres van de website">
+      <button id="check" type="button">Controleren</button>
+    </div>
+    <p id="origin-result" aria-live="polite"></p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-diag">
+    <h2 id="h-diag">Diagnose</h2>
+    <p class="muted">Technische gegevens zonder persoonsgegevens, om door te sturen naar support.</p>
+    <div class="row">
+      <button id="diag" type="button">Diagnose maken</button>
+      <button id="copy" type="button" disabled>Kopieer voor support</button>
+    </div>
+    <pre id="diag-output" hidden></pre>
+  </section>
+
+  <section class="panel" aria-labelledby="h-log">
+    <h2 id="h-log">Logboek</h2>
+    <p class="muted" id="log-file"></p>
+    <ol id="log" class="log"></ol>
+  </section>
+</main>
+<script src="/testpage.js"></script>
+</body>
+</html>

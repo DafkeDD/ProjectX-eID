@@ -56,6 +56,7 @@ versions no longer block them. Upgraded npm after an earlier install? Run `npm r
 | `installer/dafke-eid.iss` | Inno Setup script for the eID program |
 | `tests/` | Vitest tests with the virtual card |
 | `packages/eid/` | The `@dafkedd/eid` package: source, tests and docs (npm workspace) |
+| `bridge/` | The eID program in Rust, being built alongside the Node program ([details, in Dutch](bridge/README.md)) |
 
 ## Installer for end users (Windows)
 

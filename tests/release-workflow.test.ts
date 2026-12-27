@@ -17,7 +17,7 @@ describe("release-workflow", () => {
   it("hangt de Windows-setup uit CI aan de release", () => {
     expect(ci).toMatch(/setup:[\s\S]*runs-on: windows-latest[\s\S]*npm run build:installer/);
     expect(ci).toContain("name: windows-setup");
-    expect(ci).toContain("needs: [check, setup, docker]");
+    expect(ci).toContain("needs: [check, setup, docker, bridge, setup-rust]");
     expect(release).toContain("name: windows-setup");
     expect(release).toMatch(/gh release create[^\n]*projectx-eid-setup-\$v\.exe/);
   });

@@ -110,6 +110,8 @@
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "gedeeld": "node -e \"process.env.GEDEELD_BIJWERKEN='1';require('node:child_process').execSync('npx vitest run tests/programma/gedeeld.test.ts',{stdio:'inherit'})\"",
+    "test:programma": "vitest run --config vitest.programma.mts",
     "test:integration": "vitest run --config vitest.integration.mts",
     "fetch-roots": "node scripts/fetch-belgium-roots.mjs",
     "test-pki": "bash scripts/make-test-pki.sh",
