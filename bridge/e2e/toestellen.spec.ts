@@ -416,7 +416,7 @@ test("bestanden in een map bekijken, filteren en alsnog ophalen", async ({ page,
   }
 
   // Niets gewijzigd in de map, en geen namen of inhoud in het logboek.
-  expect(readdirSync(map)).toEqual([...voor, "later.xml"].sort());
+  expect(readdirSync(map).sort()).toEqual([...voor, "later.xml"].sort());
   const log = await (await request.get(`${programma.url}/v1/test/log`, { headers: { Origin: programma.url } })).text();
   expect(log).toContain("/v1/test/devices/file ");
   for (const geheim of ["Janssens", "Peeters", "Zoë", "nota"]) expect(log).not.toContain(geheim);
