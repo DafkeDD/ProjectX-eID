@@ -4,7 +4,15 @@ const CONTROLS = ["NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "BEL", "BS", 
 const MAX_MESSAGES = 50;
 const HEX_BYTES = 4096;
 
+/** Verzonnen meting van een Tonoref; het controlegetal komt er bij het invullen achter. */
+const TONOREF_SAMPLE = [
+  "<SOH>DRM<STX>IDNIDEK/TONOREF3<ETB>VD12.00<ETB>OL-05.25-00.751099<ETB>OR+01.00-00.501779<ETB>PD64????62<ETB>",
+  "<SOH>DKM<STX> L07.9507.7117607.83<ETB>DL42.4543.7717643.11-01.32<ETB> R08.0107.8500507.93<ETB>DR42.1343.0000542.57-00.87<ETB>",
+  "<SOH>DNT<STX> L02 14/1.9 14/1.9  AV14.0/1.87<ETB> R01 16/2.1  AV16.0/2.13<ETB><EOT>",
+].join("");
+
 let devices = [];
+let origins = [];
 /** Een antwoord kan later aankomen dan een nieuwere melding: alleen de nieuwste telt. */
 let revision = -1;
 /** Naam van het toestel dat je aan het wijzigen bent, of null bij toevoegen. */
@@ -38,7 +46,7 @@ async function api(path, body) {
 function describe(device) {
   if (device.type === "folder") return `${device.path} (${device.extension ? `*.${device.extension}` : "alle bestanden"})`;
   const parity = { none: "geen pariteit", even: "even pariteit", odd: "oneven pariteit" }[device.parity];
-  return `${device.port}, ${device.baud} baud, ${device.dataBits} databits, ${parity}, ${device.stopBits} stopbit${device.stopBits > 1 ? "s" : ""}`;
+  return `${device.model === "tonoref" ? "Nidek Tonoref, " : ""}${device.port}, ${device.baud} baud, ${device.dataBits} databits, ${parity}, ${device.stopBits} stopbit${device.stopBits > 1 ? "s" : ""}`;
 }
 
 function showDevices(result) {
@@ -61,26 +69,44 @@ function showDevices(result) {
       const remove = element("button", "", "Verwijderen");
       remove.type = "button";
       remove.setAttribute("aria-label", `${device.name} verwijderen`);
-      remove.addEventListener("click", () => save(devices.filter((d) => d.name !== device.name)));
+      remove.addEventListener("click", () => save({ devices: devices.filter((d) => d.name !== device.name) }));
       const buttons = element("div", "row");
       buttons.append(edit, remove);
       item.append(info, buttons);
       return item;
     }),
   );
+  showOrigins(result.origins);
   const chosen = $("simulate-device").value;
   $("simulate-device").replaceChildren(...devices.map((d) => new Option(d.name, d.name, false, d.name === chosen)));
   $("simulate").disabled = devices.length === 0;
 }
 
-async function save(list) {
-  $("form-error").textContent = "";
+function showOrigins(list) {
+  origins = list;
+  $("no-origins").hidden = origins.length > 0;
+  $("origins").replaceChildren(
+    ...origins.map((origin) => {
+      const item = element("li", "device");
+      const remove = element("button", "", "Verwijderen");
+      remove.type = "button";
+      remove.setAttribute("aria-label", `${origin} verwijderen`);
+      remove.addEventListener("click", () => save({ origins: origins.filter((o) => o !== origin) }, "origin-error"));
+      item.append(element("strong", "", origin), remove);
+      return item;
+    }),
+  );
+}
+
+/** Bewaart `{ devices }` of `{ origins }`; een fout verschijnt bij het formulier dat het vroeg. */
+async function save(change, errorId = "form-error") {
+  $(errorId).textContent = "";
   $("save").disabled = true;
   try {
-    showDevices(await api("devices", { devices: list }));
+    showDevices(await api("devices", change));
     return true;
   } catch (error) {
-    $("form-error").textContent = error.message;
+    $(errorId).textContent = error.message;
     return false;
   } finally {
     $("save").disabled = false;
@@ -95,6 +121,7 @@ function showType() {
   $("serial-fields").hidden = folder;
   $("path").required = folder;
   $("port").required = !folder;
+  $("tonoref-help").hidden = $("model").value !== "tonoref";
 }
 
 function resetForm() {
@@ -119,6 +146,7 @@ function startEdit(device) {
     $("path").value = device.path;
     $("extension").value = device.extension;
   } else {
+    $("model").value = device.model ?? "";
     $("port").value = device.port;
     $("baud").value = device.baud;
     $("data-bits").value = device.dataBits;
@@ -136,6 +164,7 @@ function formDevice() {
   return {
     name,
     type: "serial",
+    model: $("model").value,
     port: $("port").value.trim(),
     baud: Number($("baud").value),
     dataBits: Number($("data-bits").value),
@@ -181,6 +210,35 @@ function toHex(base64) {
   return { size: bytes.length, hex: lines.join("\n") };
 }
 
+const signed = (value) => (value === null ? "–" : `${value > 0 ? "+" : ""}${value.toFixed(2)}`);
+const plain = (value, digits) => (value === null ? "–" : value.toFixed(digits));
+
+function meridian({ mm, diopter, axis }) {
+  return `${plain(mm, 2)} mm / ${plain(diopter, 2)} D × ${plain(axis, 0)}°`;
+}
+
+/** De gelezen waarden per oog; een streepje = niet gemeten. */
+function valuesTable({ right, left, pupilDistance }) {
+  const rows = [
+    ["Refractie", (eye) => eye.refraction && `${signed(eye.refraction.sphere)} ${signed(eye.refraction.cylinder)} × ${plain(eye.refraction.axis, 0)}°`],
+    ["Keratometrie R1", (eye) => eye.keratometry && meridian(eye.keratometry.r1)],
+    ["Keratometrie R2", (eye) => eye.keratometry && meridian(eye.keratometry.r2)],
+    ["Oogdruk", (eye) => eye.pressure && `${plain(eye.pressure.mmHg, 1)} mmHg`],
+  ];
+  const table = element("table", "values");
+  const addRow = (...cells) => {
+    const row = element("tr");
+    row.append(...cells);
+    table.append(row);
+  };
+  addRow(element("td"), element("th", "", "Rechts"), element("th", "", "Links"));
+  for (const [name, show] of rows) addRow(element("th", "", name), element("td", "", show(right) ?? "–"), element("td", "", show(left) ?? "–"));
+  const distance = element("td", "", `ver ${plain(pupilDistance.far, 0)} mm, dichtbij ${plain(pupilDistance.near, 0)} mm`);
+  distance.colSpan = 2;
+  addRow(element("th", "", "Pupilafstand"), distance);
+  return table;
+}
+
 function showMessage(message) {
   const { size, hex } = toHex(message.data);
   const item = element("li", "message");
@@ -192,7 +250,10 @@ function showMessage(message) {
   text.append(visible(message.text));
   const details = element("details");
   details.append(element("summary", "", "Hex"), element("pre", "hex", hex));
-  item.append(head, text, details);
+  item.append(head);
+  if (message.problem) item.append(element("p", "err", `Geweigerd: ${message.problem}.`));
+  if (message.measurement) item.append(valuesTable(message.measurement));
+  item.append(text, details);
   $("messages").prepend(item);
   while ($("messages").children.length > MAX_MESSAGES) $("messages").lastChild.remove();
   $("no-messages").hidden = true;
@@ -222,6 +283,15 @@ function listen() {
 // --- knoppen ---
 
 $("type").addEventListener("change", showType);
+$("model").addEventListener("change", showType);
+$("sample").addEventListener("click", () => {
+  const sum = Array.from(parseControls(TONOREF_SAMPLE)).reduce((total, c) => total + c.charCodeAt(0), 0);
+  $("simulate-text").value = TONOREF_SAMPLE + (sum & 0xffff).toString(16).toUpperCase().padStart(4, "0");
+});
+$("origin-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (await save({ origins: [...origins, $("origin").value] }, "origin-error")) $("origin-form").reset();
+});
 $("cancel").addEventListener("click", resetForm);
 $("port").addEventListener("focus", loadPorts);
 $("clear").addEventListener("click", () => {
@@ -232,7 +302,7 @@ $("device-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const device = formDevice();
   const list = editing === null ? [...devices, device] : devices.map((d) => (d.name === editing ? device : d));
-  if (await save(list)) resetForm();
+  if (await save({ devices: list })) resetForm();
 });
 $("simulate-form").addEventListener("submit", async (event) => {
   event.preventDefault();

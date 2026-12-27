@@ -242,3 +242,59 @@ test("link naar de eID-testpagina, en bruikbaar op een smal scherm", async ({ pa
   await page.getByRole("link", { name: "eID-testpagina" }).click();
   await expect(page.getByRole("heading", { name: "DafkeDD eID" })).toBeVisible();
 });
+
+test("Tonoref: waarden per oog, en een foute meting wordt geweigerd", async ({ page, programma }) => {
+  await open(page, programma);
+  await page.getByLabel("Naam").fill("Tonoref");
+  await expect(page.getByText("I/F MODE")).toBeHidden();
+  await page.getByLabel("Soort toestel").selectOption("Nidek Tonoref II of III");
+  await expect(page.getByText("I/F MODE")).toBeVisible();
+  await page.getByLabel("COM-poort", { exact: true }).fill("COM99");
+  await page.getByRole("button", { name: "Toevoegen", exact: true }).click();
+  await expect(toestel(page, "Tonoref")).toContainText("Nidek Tonoref, COM99");
+  await page.getByRole("button", { name: "Tonoref wijzigen" }).click();
+  await expect(page.getByLabel("Soort toestel")).toHaveValue("tonoref");
+  await page.getByRole("button", { name: "Annuleren" }).click();
+
+  await page.getByRole("button", { name: "Voorbeeld van een Tonoref invullen" }).click();
+  await page.getByRole("button", { name: "Nabootsen" }).click();
+  const rij = (naam: string) => berichten(page).first().locator("tr").filter({ hasText: naam }).locator("td");
+  await expect(rij("Refractie")).toHaveText(["+1.00 -0.50 × 177°", "-5.25 -0.75 × 109°"]);
+  await expect(rij("Keratometrie R1")).toHaveText(["8.01 mm / 42.13 D × 5°", "7.95 mm / 42.45 D × 176°"]);
+  await expect(rij("Keratometrie R2")).toHaveText(["7.85 mm / 43.00 D × 95°", "7.71 mm / 43.77 D × 86°"]);
+  await expect(rij("Oogdruk")).toHaveText(["16.0 mmHg", "14.0 mmHg"]);
+  await expect(rij("Pupilafstand")).toHaveText("ver 64 mm, dichtbij 62 mm");
+
+  const bericht = page.getByLabel("Bericht");
+  await bericht.fill((await bericht.inputValue()).replace("-05.25", "-05.75"));
+  await page.getByRole("button", { name: "Nabootsen" }).click();
+  await expect(berichten(page).first()).toContainText("Geweigerd: het controlegetal klopt niet.");
+  await expect(berichten(page).first().locator("table")).toHaveCount(0);
+});
+
+test("websites toelaten, weigeren en weer verwijderen", async ({ page, request, programma }) => {
+  const app = { Origin: "https://app.voorbeeld.be" }; // mag de eID lezen
+  const status = async () => (await request.get(`${programma.url}/v1/devices`, { headers: app })).status();
+  await open(page, programma);
+  await expect(page.getByText("Nog geen websites")).toBeVisible();
+  expect(await status()).toBe(403);
+
+  const adres = page.getByLabel("Adres van de website");
+  await adres.fill("*");
+  await page.getByRole("button", { name: "Website toelaten" }).click();
+  await expect(page.getByText('Geen geldige website: "*"')).toBeVisible();
+  await adres.fill("https://App.voorbeeld.be/");
+  await page.getByRole("button", { name: "Website toelaten" }).click();
+  await expect(page.locator("#origins li")).toHaveCount(1);
+  await expect(adres).toHaveValue("");
+  expect(await status()).toBe(200);
+
+  // Een toestel bewaren raakt de websites niet, en omgekeerd.
+  await voegMapToe(page, "Map", programma.dir);
+  await expect(toestel(page, "Map")).toBeVisible();
+  await expect(page.locator("#origins li")).toContainText("https://app.voorbeeld.be");
+  await page.getByRole("button", { name: "https://app.voorbeeld.be verwijderen" }).click();
+  await expect(page.getByText("Nog geen websites")).toBeVisible();
+  await expect(toestel(page, "Map")).toBeVisible();
+  expect(await status()).toBe(403);
+});

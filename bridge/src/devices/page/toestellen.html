@@ -38,6 +38,9 @@
       </label>
     </div>
     <div id="serial-fields" class="fields">
+      <label class="field">Soort toestel
+        <select id="model"><option value="">Ander toestel (alleen tekst)</option><option value="tonoref">Nidek Tonoref II of III</option></select>
+      </label>
       <label class="field">COM-poort <input id="port" list="ports" placeholder="COM3" autocomplete="off"><datalist id="ports"></datalist></label>
       <label class="field">Snelheid (baud)
         <select id="baud"><option>1200</option><option>2400</option><option>4800</option><option selected>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select>
@@ -48,6 +51,8 @@
       </label>
       <label class="field">Stopbits <select id="stop-bits"><option>1</option><option>2</option></select></label>
       <label class="check"><input id="ready" type="checkbox" checked> Toestel laten weten dat de pc klaarstaat (DTR/RTS)</label>
+      <p id="tonoref-help" class="muted wide" hidden>Zet op het toestel I/F MODE op <code>NCP10</code>, 9600 baud en 8 bits. Een meting met een fout
+        controlegetal wordt geweigerd.</p>
       <p id="ports-found" class="muted wide"></p>
     </div>
     <div id="folder-fields" class="fields" hidden>
@@ -59,6 +64,19 @@
     <div class="row"><button id="save">Toevoegen</button> <button id="cancel" type="button" hidden>Annuleren</button></div>
   </form>
 
+  <section class="panel">
+    <h2>Websites die metingen krijgen</h2>
+    <p class="muted">Alleen deze websites krijgen de metingen van toestellen op een COM-poort. Dit staat los van de websites die je eID mogen
+      lezen. Bestanden uit een map gaan nog niet naar websites.</p>
+    <p id="no-origins" class="muted">Nog geen websites: metingen verschijnen alleen op deze pagina.</p>
+    <ul id="origins" class="list"></ul>
+    <form id="origin-form">
+      <div class="fields"><label class="field wide">Adres van de website <input id="origin" type="text" inputmode="url" required placeholder="https://app.voorbeeld.be" autocomplete="off"></label></div>
+      <p id="origin-error" class="err" role="alert"></p>
+      <div class="row"><button>Website toelaten</button></div>
+    </form>
+  </section>
+
   <form id="simulate-form" class="panel">
     <h2>Meting nabootsen</h2>
     <p class="muted">Zonder toestel testen. Komt alleen op deze pagina aan, nooit bij een andere website. Stuurtekens schrijf je als
@@ -68,7 +86,7 @@
       <label class="field wide">Bericht <textarea id="simulate-text" rows="3">&lt;SOH&gt;TEST&lt;STX&gt;dit is een nagebootste meting&lt;EOT&gt;</textarea></label>
     </div>
     <p id="simulate-error" class="err" role="alert"></p>
-    <div class="row"><button id="simulate">Nabootsen</button></div>
+    <div class="row"><button id="simulate">Nabootsen</button> <button id="sample" type="button">Voorbeeld van een Tonoref invullen</button></div>
   </form>
 
   <section class="panel">

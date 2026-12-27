@@ -15,3 +15,5 @@ a { color: var(--accent); }
 .message pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow-y: auto; margin: 8px 0; }
 .control { color: var(--accent); }
 .err:empty { display: none; }
+.values { border-collapse: collapse; margin: 8px 0; }
+.values th, .values td { text-align: left; padding: 3px 12px 3px 0; vertical-align: top; }

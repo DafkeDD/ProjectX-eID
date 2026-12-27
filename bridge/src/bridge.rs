@@ -210,8 +210,17 @@ impl Bridge {
             eprintln!("[debug] {method} {path} {status} {ms}ms");
         }
         // Bestanden van de testpagina en het logboek zelf niet loggen (ruis).
-        if !["/v1/test/log", "/testpage.css", "/testpage.js", "/v1/events", "/favicon.ico", "/toestellen.css", "/toestellen.js"]
-            .contains(&path.as_str())
+        if ![
+            "/v1/test/log",
+            "/testpage.css",
+            "/testpage.js",
+            "/v1/events",
+            "/v1/devices/events",
+            "/favicon.ico",
+            "/toestellen.css",
+            "/toestellen.js",
+        ]
+        .contains(&path.as_str())
         {
             let level = if status >= 500 {
                 "error"
@@ -236,7 +245,13 @@ impl Bridge {
             .and_then(|a| a.strip_prefix("Bearer ").map(String::from))
             .or_else(|| header_text(headers, TOKEN_HEADER))
             // EventSource kan geen headers zetten: alleen daar mag het token in de URL.
-            .or_else(|| if ["/v1/events", "/v1/test/devices/events"].contains(&path) { query_param(query, "token") } else { None });
+            .or_else(|| {
+                if ["/v1/events", "/v1/test/devices/events", "/v1/devices/events"].contains(&path) {
+                    query_param(query, "token")
+                } else {
+                    None
+                }
+            });
         given.is_some_and(|token| same_hash(&hash(&token), expected))
     }
 
@@ -264,8 +279,18 @@ impl Bridge {
                 Some(origin) => self.own_hosts().iter().any(|h| origin.to_lowercase() == format!("http://{h}")),
                 None => site.as_deref() == Some("same-origin"),
             };
+        let for_devices = path == "/v1/devices" || path == "/v1/devices/events";
         let mut auth_only = false;
         match &origin {
+            // Metingen van toestellen: alleen websites die daar apart voor zijn toegelaten, wat ze ook met de eID mogen.
+            _ if for_devices => match origin.as_ref().filter(|origin| self.devices.allows(origin)) {
+                Some(origin) => *cors = Some(origin.clone()),
+                None => {
+                    let who = origin.as_deref().unwrap_or("(geen origin)");
+                    let reason = format!("{who} is niet toegelaten voor toestellen ({method} {path})");
+                    return refuse("origin-not-allowed", reason, "Deze website mag de toestellen niet gebruiken");
+                }
+            },
             Some(origin) if !own => {
                 let may_read = match_origin(origin, &self.config.origins);
                 auth_only = !may_read && match_origin(origin, &self.config.auth_origins);
@@ -343,7 +368,7 @@ impl Bridge {
         }
 
         // 4. Token (de eigen testpagina hoeft het alleen voor de kaart zelf)
-        if !(own && path != "/v1/card") && !self.token_ok(headers, path, query) {
+        if !(own && path != "/v1/card" && !for_devices) && !self.token_ok(headers, path, query) {
             let from = origin.as_ref().map_or(String::new(), |o| format!(" van {o}"));
             let reason = format!("token ontbreekt of klopt niet ({method} {path}{from})");
             return refuse("unauthorized", reason, "Token ontbreekt of klopt niet");
@@ -356,6 +381,8 @@ impl Bridge {
 
         // 5. Routes
         match path {
+            "/v1/devices" => Ok(Reply::json(self.devices.shared_json())),
+            "/v1/devices/events" => Ok(self.measurement_stream(origin.unwrap_or_default())),
             "/v1/status" => Ok(Reply::json(status(&self.reader.readers()))),
             "/v1/readers" => Ok(Reply::json(json!({ "readers": readers_json(&self.reader.readers()) }))),
             "/v1/card" => self.card(query).await,
@@ -399,7 +426,28 @@ impl Bridge {
     fn event_stream(&self) -> Reply {
         let (readers, events) = self.reader.snapshot(|| self.events.subscribe());
         let first = format!("retry: 2000\n\nevent: status\ndata: {}\n\n", status(&readers));
-        sse(first, events, |event| format!("event: {}\ndata: {}\n\n", event.kind(), event.to_json()))
+        sse(first, events, |event| Some(format!("event: {}\ndata: {}\n\n", event.kind(), event.to_json())))
+    }
+
+    /// Metingen voor een toegelaten website. Haal je ze op de pc uit de lijst, dan stopt de stroom meteen.
+    fn measurement_stream(&self, origin: String) -> Reply {
+        let devices = self.devices.clone();
+        let events = devices.events.subscribe();
+        let first = format!("retry: 2000\n\nevent: devices\ndata: {}\n\n", devices.shared_json());
+        sse(first, events, move |event| {
+            devices.allows(&origin).then(|| match event {
+                DeviceEvent::Status => format!("event: devices\ndata: {}\n\n", devices.shared_json()),
+                DeviceEvent::Message { json, shared: true } => match json.get("problem") {
+                    None => format!("event: measurement\ndata: {json}\n\n"),
+                    // Een geweigerde meting komt nooit half door: enkel waarom, zodat de gebruiker opnieuw kan verzenden.
+                    Some(problem) => {
+                        let rejected = json!({ "device": json["device"], "receivedAt": json["receivedAt"], "problem": problem });
+                        format!("event: rejected\ndata: {rejected}\n\n")
+                    }
+                },
+                DeviceEvent::Message { shared: false, .. } => String::new(),
+            })
+        })
     }
 
     /// De ondertekende origin komt van de browser (Origin-header), nooit uit de body.
@@ -447,7 +495,7 @@ impl Bridge {
                 devices.simulate(request["device"].as_str().unwrap_or(""), request["text"].as_str().unwrap_or(""))?;
                 return Ok(Reply::json(json!({ "ok": true })));
             }
-            return blocking(move || devices.set(&request["devices"]).map(|()| Reply::json(devices.to_json()))).await;
+            return blocking(move || devices.set(&request).map(|()| Reply::json(devices.to_json()))).await;
         }
         match path {
             "/v1/test/devices" => Ok(Reply::json(devices.to_json())),
@@ -455,9 +503,11 @@ impl Bridge {
             "/v1/test/devices/events" => {
                 let events = devices.events.subscribe();
                 let first = format!("retry: 2000\n\nevent: devices\ndata: {}\n\n", devices.to_json());
-                Ok(sse(first, events, move |event| match event {
-                    DeviceEvent::Status => format!("event: devices\ndata: {}\n\n", devices.to_json()),
-                    DeviceEvent::Message { json, .. } => format!("event: message\ndata: {json}\n\n"),
+                Ok(sse(first, events, move |event| {
+                    Some(match event {
+                        DeviceEvent::Status => format!("event: devices\ndata: {}\n\n", devices.to_json()),
+                        DeviceEvent::Message { json, .. } => format!("event: message\ndata: {json}\n\n"),
+                    })
                 }))
             }
             _ => Err(EidError::new("not-found", format!("Onbekend adres: {path}"))),
@@ -514,13 +564,18 @@ impl Bridge {
 }
 
 /// Server-Sent Events: eerst `first`, dan elke gebeurtenis, met af en toe een teken van leven.
-fn sse<T: Clone + Send + 'static>(first: String, events: broadcast::Receiver<T>, format: impl Fn(T) -> String + Send + 'static) -> Reply {
+/// Geeft `format` niets terug, dan sluit de verbinding.
+fn sse<T: Clone + Send + 'static>(
+    first: String,
+    events: broadcast::Receiver<T>,
+    format: impl Fn(T) -> Option<String> + Send + 'static,
+) -> Reply {
     let stream = futures_util::stream::unfold((Some(first), events, format), |(first, mut events, format)| async move {
         let chunk = match first {
             Some(first) => first,
             None => match tokio::time::timeout(HEARTBEAT, events.recv()).await {
                 Err(_) => ": ping\n\n".to_string(),
-                Ok(Ok(event)) => format(event),
+                Ok(Ok(event)) => format(event)?,
                 // Te ver achter: sluiten, de browser verbindt opnieuw en krijgt de volledige status.
                 Ok(Err(_)) => return None,
             },
@@ -545,4 +600,187 @@ fn readers_json(readers: &[ReaderInfo]) -> Value {
 
 fn status(readers: &[ReaderInfo]) -> Value {
     json!({ "name": "dafke-eid", "version": VERSION, "protocol": 1, "readers": readers_json(readers) })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::cli::backend;
+    use crate::config::Config;
+    use serialport::{SerialPort, TTYPort};
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    const APP: &str = "https://app.be";
+
+    /// Het programma met een virtuele kaartlezer, een nagebootst toestel en `APP` voor toestellen toegelaten.
+    struct Program {
+        port: u16,
+        device: TTYPort,
+        devices: Arc<Devices>,
+        logbook: Arc<Logbook>,
+    }
+
+    fn start(token: Option<&str>) -> Program {
+        let (device, pc) = TTYPort::pair().unwrap();
+        let logbook = Arc::new(Logbook::new(None));
+        let devices = Devices::start(None, logbook.clone());
+        let list = json!([
+            { "name": "Tonoref", "type": "serial", "port": pc.name().unwrap() },
+            { "name": "Weg", "type": "serial", "port": "/dev/bestaat-niet" },
+        ]);
+        devices.set(&json!({ "devices": list, "origins": [APP] })).unwrap();
+        drop(pc);
+        let origins = Some(vec!["https://eid.be".into()]);
+        let config = Config { port: Some(0), origins, token: token.map(String::from), ..Config::default() }.resolve();
+        let (send, receive) = std::sync::mpsc::channel();
+        let (thread_devices, thread_logbook) = (devices.clone(), logbook.clone());
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            runtime.block_on(async {
+                let reader = EidReader::start(backend(true), Duration::from_millis(50), Box::new(|_: &str| {}));
+                let (port, server) = Bridge::start(reader, thread_devices, config, thread_logbook, false).await.unwrap();
+                send.send(port).unwrap();
+                server.await;
+            });
+        });
+        let program = Program { port: receive.recv().unwrap(), device, devices, logbook };
+        for _ in 0..500 {
+            if program.devices.shared_json()["devices"][0]["connected"] == true {
+                return program;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("toestel niet verbonden");
+    }
+
+    /// Stopt de toestellen: anders grijpt deze test de kabel van een andere (Linux hergebruikt de nummers).
+    impl Drop for Program {
+        fn drop(&mut self) {
+            let _ = self.devices.set(&json!({ "devices": [] }));
+        }
+    }
+
+    impl Program {
+        fn open(&self, path: &str, headers: &str) -> TcpStream {
+            let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            write!(stream, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n{headers}\r\n", self.port).unwrap();
+            stream
+        }
+        fn get(&self, path: &str, headers: &str) -> String {
+            let mut text = String::new();
+            self.open(path, headers).read_to_string(&mut text).unwrap();
+            text
+        }
+    }
+
+    /// Leest een open stroom tot `part` erin staat.
+    fn read_until(stream: &mut TcpStream, part: &str) -> String {
+        let mut text = String::new();
+        let mut buffer = [0; 4096];
+        while !text.contains(part) {
+            let n = stream.read(&mut buffer).unwrap_or_else(|e| panic!("wacht op {part}: {e}: {text}"));
+            assert!(n > 0, "gesloten vóór {part}: {text}");
+            text += &String::from_utf8_lossy(&buffer[..n]);
+        }
+        text
+    }
+
+    fn from(origin: &str) -> String {
+        format!("Origin: {origin}\r\n")
+    }
+
+    #[test]
+    fn toegelaten_website_krijgt_een_meting_meteen() {
+        let mut program = start(None);
+        let list = program.get("/v1/devices", &from(APP));
+        assert!(list.starts_with("HTTP/1.1 200") && list.contains("access-control-allow-origin: https://app.be"), "{list}");
+        assert!(list.contains(r#"{"devices":[{"name":"Tonoref","connected":true},{"name":"Weg","connected":false}]}"#), "{list}");
+
+        let mut stream = program.open("/v1/devices/events", &from(APP));
+        read_until(&mut stream, "event: devices");
+        // Een nagebootste meting van de testpagina komt nooit bij een website.
+        program.devices.simulate("Tonoref", "NEP").unwrap();
+        let start = Instant::now();
+        program.device.write_all(b"\x01DRM\x02SECRET\x04").unwrap();
+        let text = read_until(&mut stream, "SECRET");
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(text.contains("event: measurement") && text.contains(r#""device":"Tonoref""#) && !text.contains("NEP"), "{text}");
+
+        // De eID werkt gewoon door, ook met een toestel dat bezig is en een dat er niet is.
+        program.device.write_all(b"half bericht").unwrap();
+        assert!(program.get("/v1/card", &from("https://eid.be")).starts_with("HTTP/1.1 200"));
+
+        // Uit de lijst gehaald: de open stroom stopt, en de volgende meting komt niet meer aan.
+        program.devices.set(&json!({ "origins": [] })).unwrap();
+        program.device.write_all(b"LATER").unwrap();
+        let mut rest = String::new();
+        stream.read_to_string(&mut rest).unwrap();
+        assert!(!rest.contains("LATER"), "{rest}");
+        assert!(program.get("/v1/devices/events", &from(APP)).starts_with("HTTP/1.1 403"));
+
+        let log = program.logbook.to_json().to_string();
+        assert!(log.contains("bytes ontvangen") && !["SECRET", "NEP", "LATER", "half"].iter().any(|s| log.contains(s)), "{log}");
+    }
+
+    #[test]
+    fn meting_van_een_tonoref_komt_leesbaar_aan_of_wordt_geweigerd() {
+        use crate::devices::tonoref_sample;
+        let mut program = start(None);
+        let mut list = program.devices.to_json()["devices"].clone();
+        list[0]["model"] = "tonoref".into();
+        program.devices.set(&json!({ "devices": list })).unwrap();
+        for _ in 0..500 {
+            if program.devices.shared_json()["devices"][0]["connected"] == true {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut stream = program.open("/v1/devices/events", &from(APP));
+        read_until(&mut stream, "event: devices");
+        let sample = tonoref_sample();
+        // Een hapering midden in de meting breekt ze niet in twee.
+        program.device.write_all(&sample[..100]).unwrap();
+        std::thread::sleep(Duration::from_millis(700));
+        program.device.write_all(&sample[100..]).unwrap();
+        let text = read_until(&mut stream, "pupilSize\":6.0");
+        assert!(
+            text.contains("event: measurement") && text.contains(r#""refraction":{"sphere":-5.25,"cylinder":-0.75,"axis":109.0}"#),
+            "{text}"
+        );
+
+        program.device.write_all(&sample[..200]).unwrap();
+        let text = read_until(&mut stream, "afgebroken");
+        assert!(text.contains("event: rejected") && !text.contains("measurement") && !text.contains("05.25"), "{text}");
+        let log = program.logbook.to_json().to_string();
+        assert!(log.contains("meting geweigerd, de meting is afgebroken") && !log.contains("5.25"), "{log}");
+    }
+
+    #[test]
+    fn andere_websites_worden_geweigerd() {
+        let program = start(None);
+        let own = format!("Origin: http://127.0.0.1:{}\r\n", program.port);
+        // De website mag de eID lezen, maar geen toestellen; en omgekeerd.
+        for headers in [from("https://eid.be"), from("https://evil.be"), own, "Sec-Fetch-Site: cross-site\r\n".into(), String::new()] {
+            for path in ["/v1/devices", "/v1/devices/events"] {
+                let reply = program.get(path, &headers);
+                assert!(reply.starts_with("HTTP/1.1 403") && !reply.contains("allow-origin"), "{path} {headers}: {reply}");
+            }
+        }
+        for path in ["/v1/card", "/v1/status", "/v1/events", "/v1/test/devices", "/v1/test/log"] {
+            assert!(program.get(path, &from(APP)).starts_with("HTTP/1.1 403"), "{path}");
+        }
+    }
+
+    #[test]
+    fn token_geldt_ook_voor_toestellen() {
+        let program = start(Some("geheim"));
+        assert!(program.get("/v1/devices", &from(APP)).starts_with("HTTP/1.1 401"));
+        assert!(program.get("/v1/devices?token=geheim", &from(APP)).starts_with("HTTP/1.1 401"));
+        let headers = format!("{}Authorization: Bearer geheim\r\n", from(APP));
+        assert!(program.get("/v1/devices", &headers).starts_with("HTTP/1.1 200"));
+        let mut stream = program.open("/v1/devices/events?token=geheim", &from(APP));
+        assert!(read_until(&mut stream, "event: devices").starts_with("HTTP/1.1 200"));
+    }
 }
