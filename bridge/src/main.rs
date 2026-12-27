@@ -3,6 +3,7 @@
 mod bridge;
 mod cli;
 mod config;
+mod devices;
 mod eid;
 mod error;
 mod install;
@@ -12,6 +13,7 @@ mod util;
 
 use bridge::{Bridge, VERSION};
 use cli::{Outcome, Serve};
+use devices::Devices;
 use eid::reader::EidReader;
 use logbook::Logbook;
 use std::io::Write;
@@ -48,7 +50,7 @@ fn main() -> ExitCode {
 }
 
 async fn serve(options: Serve) -> error::Result<()> {
-    let Serve { config, log_file, mock, debug } = options;
+    let Serve { config, log_file, devices_file, mock, debug } = options;
     let logbook = Arc::new(Logbook::new(log_file));
     let errors = logbook.clone();
     let on_error = Box::new(move |message: &str| {
@@ -58,7 +60,8 @@ async fn serve(options: Serve) -> error::Result<()> {
         }
     });
     let reader = EidReader::start(cli::backend(mock), Duration::from_secs(1), on_error);
-    let (port, server) = Bridge::start(reader.clone(), config.clone(), logbook.clone(), debug).await?;
+    let devices = Devices::start(devices_file, logbook.clone());
+    let (port, server) = Bridge::start(reader.clone(), devices, config.clone(), logbook.clone(), debug).await?;
 
     let url = format!("http://127.0.0.1:{port}");
     let names: Vec<String> = reader.readers().into_iter().map(|r| r.name).collect();

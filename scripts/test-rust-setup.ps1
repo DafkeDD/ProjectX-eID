@@ -63,6 +63,13 @@ Expect ($LASTEXITCODE -eq 0) "diag (echte Windows-kaartdienst, zonder lezer)"
 Expect ($LASTEXITCODE -eq 0) "website toevoegen herstart het programma"
 Expect ((Info).origins -contains "https://rust.voorbeeld.be") "nieuwe website actief"
 
+$page = @{ Origin = "http://127.0.0.1:47820" }
+$metingen = New-Item -ItemType Directory -Force "$env:TEMP\eid-metingen"
+$body = @{ devices = @(@{ name = "Tonoref"; type = "folder"; path = $metingen.FullName }) } | ConvertTo-Json -Depth 4
+Invoke-RestMethod http://127.0.0.1:47820/v1/test/devices -Method Post -Headers $page -ContentType "application/json" -Body $body | Out-Null
+function DeviceConnected { try { (Invoke-RestMethod http://127.0.0.1:47820/v1/test/devices -Headers $page -TimeoutSec 2).devices[0].connected } catch { $false } }
+WaitFor { DeviceConnected } "toestel ingesteld (map)"
+
 Write-Host "`n== Autostart zoals bij het aanmelden in Windows"
 Get-Process dafke-eid | Stop-Process -Force
 WaitFor { -not (Info) } "gestopt"
@@ -78,6 +85,7 @@ Expect ((Info).origins -contains "https://rust.voorbeeld.be") "instellingen beho
 Write-Host "`n== Rust-setup en verwijderen via Windows"
 RunAndWait $RustSetup $silent "Rust-setup"
 WaitFor { (Info).platform -like "*Rust*" } "Rust-programma draait"
+WaitFor { DeviceConnected } "toestel nog ingesteld na heen en terug"
 RunAndWait "$dir\unins000.exe" $silent "verwijderen"
 ExpectGone
 

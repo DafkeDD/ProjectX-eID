@@ -138,6 +138,9 @@ jobs:
       - run: npm run test:bridge
       - name: Vergelijken met het Node-programma (virtuele lezer en nagebootste kaartlezer)
         run: npm run test:programma
+      - run: npx playwright install --with-deps chromium
+      - name: Toestellenpagina (nagebootste seriële kabel en echte map)
+        run: npm run test:toestellen
 
   setup-rust:
     name: testsetup (Rust, Windows)
@@ -160,6 +163,9 @@ jobs:
       - run: npm run test:bridge
       - name: Vergelijken met het Node-programma (virtuele lezer)
         run: npm run test:programma
+      - run: npx playwright install chromium
+      - name: Toestellenpagina (echte map)
+        run: npm run test:toestellen
       - name: Inno Setup klaarzetten
         shell: pwsh
         run: |

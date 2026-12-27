@@ -6,6 +6,7 @@
 //! - optioneel token; Cache-Control: no-store; nooit gegevens of querystring loggen.
 
 use crate::config::Resolved;
+use crate::devices::{self, DeviceEvent, Devices};
 use crate::eid::card::{check_nonce, valid_pin, PIN_MAX, PIN_MIN};
 use crate::eid::diagnose::{diagnose_reader, platform_line};
 use crate::eid::reader::{EidReader, ReaderEvent, ReaderInfo};
@@ -30,12 +31,20 @@ use zeroize::{Zeroize, Zeroizing};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TOKEN_HEADER: &str = "x-dafke-eid-token";
 const MAX_BODY_BYTES: usize = 4096;
+const MAX_DEVICES_BODY_BYTES: usize = 64 * 1024;
+/// De pagina om toestellen te testen; bestaat alleen in dit programma, niet in het Node-programma.
+const DEVICES_PAGE: [(&str, &str, &str); 3] = [
+    ("/toestellen", "text/html; charset=utf-8", include_str!("devices/page/toestellen.html")),
+    ("/toestellen.css", "text/css; charset=utf-8", include_str!("devices/page/toestellen.css")),
+    ("/toestellen.js", "text/javascript; charset=utf-8", include_str!("devices/page/toestellen.js")),
+];
 const HEARTBEAT: Duration = Duration::from_secs(15);
 
 type CachedCard = Arc<tokio::sync::Mutex<Option<Value>>>;
 
 pub struct Bridge {
     reader: EidReader,
+    devices: Arc<Devices>,
     config: Resolved,
     port: u16,
     logbook: Arc<Logbook>,
@@ -115,6 +124,7 @@ impl Bridge {
     /// Start de server en geeft de poort en een taak die blijft draaien.
     pub async fn start(
         reader: EidReader,
+        devices: Arc<Devices>,
         config: Resolved,
         logbook: Arc<Logbook>,
         debug: bool,
@@ -140,6 +150,7 @@ impl Bridge {
         let bridge = Arc::new(Self {
             token_hash: config.token.as_deref().map(hash),
             reader: reader.clone(),
+            devices,
             config,
             port,
             logbook,
@@ -199,7 +210,9 @@ impl Bridge {
             eprintln!("[debug] {method} {path} {status} {ms}ms");
         }
         // Bestanden van de testpagina en het logboek zelf niet loggen (ruis).
-        if !["/v1/test/log", "/testpage.css", "/testpage.js", "/v1/events", "/favicon.ico"].contains(&path.as_str()) {
+        if !["/v1/test/log", "/testpage.css", "/testpage.js", "/v1/events", "/favicon.ico", "/toestellen.css", "/toestellen.js"]
+            .contains(&path.as_str())
+        {
             let level = if status >= 500 {
                 "error"
             } else if status >= 400 {
@@ -223,7 +236,7 @@ impl Bridge {
             .and_then(|a| a.strip_prefix("Bearer ").map(String::from))
             .or_else(|| header_text(headers, TOKEN_HEADER))
             // EventSource kan geen headers zetten: alleen daar mag het token in de URL.
-            .or_else(|| if path == "/v1/events" { query_param(query, "token") } else { None });
+            .or_else(|| if ["/v1/events", "/v1/test/devices/events"].contains(&path) { query_param(query, "token") } else { None });
         given.is_some_and(|token| same_hash(&hash(&token), expected))
     }
 
@@ -282,7 +295,12 @@ impl Bridge {
             }
             return Ok(reply);
         }
-        if method != if path == "/v1/authenticate" { Method::POST } else { Method::GET } {
+        let method_ok = match path {
+            "/v1/authenticate" | "/v1/test/devices/simulate" => method == Method::POST,
+            "/v1/test/devices" => method == Method::GET || method == Method::POST,
+            _ => method == Method::GET,
+        };
+        if !method_ok {
             return not_found(format!("Methode {method} niet ondersteund voor {path}"));
         }
 
@@ -292,7 +310,7 @@ impl Bridge {
             "/" => Some(("text/html; charset=utf-8", include_str!("../gedeeld/testpagina.html"))),
             "/testpage.css" => Some(("text/css; charset=utf-8", include_str!("../gedeeld/testpagina.css"))),
             "/testpage.js" => Some(("text/javascript; charset=utf-8", include_str!("../gedeeld/testpagina.js"))),
-            _ => None,
+            _ => DEVICES_PAGE.iter().find(|(p, ..)| *p == path).map(|(_, content_type, content)| (*content_type, *content)),
         };
         if !self.config.testpage && (page.is_some() || path.starts_with("/v1/test/")) {
             return not_found("De testpagina staat uit".into());
@@ -302,6 +320,17 @@ impl Bridge {
             reply.headers =
                 vec![(header::CONTENT_SECURITY_POLICY, include_str!("../gedeeld/testpagina-csp.txt")), (header::X_FRAME_OPTIONS, "DENY")];
             return Ok(reply);
+        }
+        if path == "/v1/test/devices" || path.starts_with("/v1/test/devices/") {
+            // Strenger dan de rest van de testpagina: metingen zijn medische gegevens, en wie een
+            // toestel kan instellen, kan bestanden van deze pc lezen.
+            if !own || (method == Method::POST && origin.is_none()) {
+                return refuse("origin-not-allowed", format!("alleen de testpagina mag {path} gebruiken"), "Alleen voor de testpagina");
+            }
+            if !self.token_ok(headers, path, query) {
+                return refuse("unauthorized", format!("token ontbreekt of klopt niet ({method} {path})"), "Token ontbreekt of klopt niet");
+            }
+            return self.devices_endpoint(path, headers, method, body).await;
         }
         if let Some(name) = path.strip_prefix("/v1/test/") {
             if !own && (origin.is_some() || site.is_some()) {
@@ -370,19 +399,7 @@ impl Bridge {
     fn event_stream(&self) -> Reply {
         let (readers, events) = self.reader.snapshot(|| self.events.subscribe());
         let first = format!("retry: 2000\n\nevent: status\ndata: {}\n\n", status(&readers));
-        let stream = futures_util::stream::unfold((Some(first), events), |(first, mut events)| async move {
-            let chunk = match first {
-                Some(first) => first,
-                None => match tokio::time::timeout(HEARTBEAT, events.recv()).await {
-                    Err(_) => ": ping\n\n".to_string(),
-                    Ok(Ok(event)) => format!("event: {}\ndata: {}\n\n", event.kind(), event.to_json()),
-                    // Te ver achter: sluiten, de browser verbindt opnieuw en krijgt de volledige status.
-                    Ok(Err(_)) => return None,
-                },
-            };
-            Some((Ok::<_, Infallible>(Bytes::from(chunk)), (None, events)))
-        });
-        Reply::new(StatusCode::OK, "text/event-stream; charset=utf-8", Body::from_stream(stream))
+        sse(first, events, |event| format!("event: {}\ndata: {}\n\n", event.kind(), event.to_json()))
     }
 
     /// De ondertekende origin komt van de browser (Origin-header), nooit uit de body.
@@ -419,6 +436,31 @@ impl Bridge {
                 self.logbook.warn(&format!("Aanmelden mislukt voor {origin}: {}{left}", e.code));
                 Err(e)
             }
+        }
+    }
+
+    async fn devices_endpoint(&self, path: &str, headers: &HeaderMap, method: &Method, body: Body) -> Result<Reply> {
+        let devices = self.devices.clone();
+        if method == Method::POST {
+            let request = read_json(headers, body).await?;
+            if path == "/v1/test/devices/simulate" {
+                devices.simulate(request["device"].as_str().unwrap_or(""), request["text"].as_str().unwrap_or(""))?;
+                return Ok(Reply::json(json!({ "ok": true })));
+            }
+            return blocking(move || devices.set(&request["devices"]).map(|()| Reply::json(devices.to_json()))).await;
+        }
+        match path {
+            "/v1/test/devices" => Ok(Reply::json(devices.to_json())),
+            "/v1/test/devices/ports" => Ok(Reply::json(blocking(|| Ok(devices::ports())).await?)),
+            "/v1/test/devices/events" => {
+                let events = devices.events.subscribe();
+                let first = format!("retry: 2000\n\nevent: devices\ndata: {}\n\n", devices.to_json());
+                Ok(sse(first, events, move |event| match event {
+                    DeviceEvent::Status => format!("event: devices\ndata: {}\n\n", devices.to_json()),
+                    DeviceEvent::Message { json, .. } => format!("event: message\ndata: {json}\n\n"),
+                }))
+            }
+            _ => Err(EidError::new("not-found", format!("Onbekend adres: {path}"))),
         }
     }
 
@@ -469,6 +511,32 @@ impl Bridge {
             _ => return Ok(None),
         }))
     }
+}
+
+/// Server-Sent Events: eerst `first`, dan elke gebeurtenis, met af en toe een teken van leven.
+fn sse<T: Clone + Send + 'static>(first: String, events: broadcast::Receiver<T>, format: impl Fn(T) -> String + Send + 'static) -> Reply {
+    let stream = futures_util::stream::unfold((Some(first), events, format), |(first, mut events, format)| async move {
+        let chunk = match first {
+            Some(first) => first,
+            None => match tokio::time::timeout(HEARTBEAT, events.recv()).await {
+                Err(_) => ": ping\n\n".to_string(),
+                Ok(Ok(event)) => format(event),
+                // Te ver achter: sluiten, de browser verbindt opnieuw en krijgt de volledige status.
+                Ok(Err(_)) => return None,
+            },
+        };
+        Some((Ok::<_, Infallible>(Bytes::from(chunk)), (None, events, format)))
+    });
+    Reply::new(StatusCode::OK, "text/event-stream; charset=utf-8", Body::from_stream(stream))
+}
+
+async fn read_json(headers: &HeaderMap, body: Body) -> Result<Value> {
+    let bad = |message: &str| EidError::new("bad-request", message);
+    if !header_text(headers, header::CONTENT_TYPE).unwrap_or_default().to_lowercase().starts_with("application/json") {
+        return Err(bad("Verwacht Content-Type: application/json"));
+    }
+    let bytes = to_bytes(body, MAX_DEVICES_BODY_BYTES).await.map_err(|_| bad("Aanvraag te groot"))?;
+    serde_json::from_slice(&bytes).map_err(|_| bad("Geen geldige JSON"))
 }
 
 fn readers_json(readers: &[ReaderInfo]) -> Value {

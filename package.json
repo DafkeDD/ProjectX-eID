@@ -30,6 +30,7 @@
     "build:bridge": "node scripts/build-bridge.mjs",
     "bridge:gedeeld": "npm run gedeeld -w @dafkedd/eid",
     "test:bridge": "cd bridge && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked",
+    "test:toestellen": "cd bridge && cargo build --locked --release && npx playwright test --trace off",
     "test:programma": "cd bridge && cargo build --locked --release && cd .. && npm run build:eid && npm run test:programma -w @dafkedd/eid"
   },
   "dependencies": {
@@ -39,6 +40,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

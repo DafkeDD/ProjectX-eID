@@ -16,6 +16,7 @@ ook het pakket `libpcsclite-dev`, op Windows de C++ Build Tools van Visual Studi
 ```bash
 npm run test:bridge       # opmaak, clippy en unit-tests
 npm run test:programma    # bouwt beide programma's en vergelijkt hun antwoorden en uitvoer
+npm run test:toestellen   # de toestellenpagina in een browser (eenmalig: npx playwright install chromium)
 npm run build:bridge      # build/installer/dafke-eid-rust-<os>-<arch>, met de websites ingebakken
 npm run build:installer -- --rust   # Windows: build/installer/projectx-eid-setup-rust.exe
 ```
@@ -25,6 +26,7 @@ npm run build:installer -- --rust   # Windows: build/installer/projectx-eid-setu
 | Pad | Wat |
 | --- | --- |
 | `src/eid/` | Alles over de kaart: PC/SC (`pcsc.rs`), kaartcommando's en PIN (`card.rs`), gegevens ontleden (`parse.rs`), lezers volgen (`reader.rs`), diagnose, virtuele lezer (`mock.rs`) |
+| `src/devices/` | Toestellen die metingen sturen via een COM-poort (`serial.rs`) of als bestand in een map (`folder.rs`), en hun testpagina (`page/`) |
 | `src/bridge.rs` | De HTTP-server en haar controles (Host, Origin, token) |
 | `src/origin.rs`, `src/config.rs`, `src/logbook.rs` | Toegelaten websites, instellingen, logboek |
 | `src/install.rs`, `src/cli.rs`, `src/main.rs` | Installeren en autostart, commando's, opstarten |
@@ -33,6 +35,16 @@ npm run build:installer -- --rust   # Windows: build/installer/projectx-eid-setu
 `gedeeld/` nooit met de hand aanpassen: wijzig de TypeScript-code en draai `npm run bridge:gedeeld`.
 `npm test` faalt als de bestanden niet meer overeenkomen, of als de versie in `Cargo.toml` afwijkt van
 `packages/eid/package.json`.
+
+## Toestellen testen
+
+Op `http://127.0.0.1:47820/toestellen` stel je een toestel in (COM-poort of map) en zie je live wat het stuurt, als tekst en
+als hex. Zonder toestel kan je een meting nabootsen. De instellingen staan in `toestellen.json` naast `config.json`.
+
+- Metingen zijn medische gegevens: ze worden nooit bewaard of gelogd, ook de bestandsnaam niet.
+- Alleen deze pagina kan toestellen instellen en metingen zien. Metingen aan andere websites geven volgt in #32 en #33.
+- Een bericht van een COM-poort is af na 300 ms stilte. Een bestand komt door als het een halve seconde niet meer
+  verandert; wat al in de map stond, telt niet mee.
 
 ## Hoe we weten dat het hetzelfde doet
 

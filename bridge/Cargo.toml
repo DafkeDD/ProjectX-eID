@@ -16,6 +16,7 @@ futures-util = { version = "0.3", default-features = false }
 p384 = { version = "0.13", default-features = false, features = ["ecdsa", "alloc"] }
 pcsc = "2.9"
 regex-lite = "0.1"
+serialport = { version = "4.10", default-features = false }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha1 = "0.10"
 sha2 = "0.10"
