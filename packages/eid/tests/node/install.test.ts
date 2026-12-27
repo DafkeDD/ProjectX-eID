@@ -1,8 +1,11 @@
 import { existsSync, mkdtempSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  defaultInstallDeps,
   configureInstalled,
   install,
   installPaths,
@@ -346,5 +349,25 @@ describe("instellingen aanpassen (dafke-eid config)", () => {
     };
     expect(await restartInstalled(deps, 47820)).toBe(false);
     expect(slept).toBe(20);
+  });
+});
+
+describe("draait het programma?", () => {
+  const vraag = async (status: number, body: unknown) => {
+    const server = createServer((_req, res) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body)));
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    try {
+      return await defaultInstallDeps().isRunning((server.address() as AddressInfo).port);
+    } finally {
+      server.close();
+    }
+  };
+  it("ja als het zijn status geeft, of een token vraagt", async () => {
+    expect(await vraag(200, { name: "dafke-eid" })).toBe(true);
+    expect(await vraag(401, { error: { code: "unauthorized", message: "Token ontbreekt of klopt niet" } })).toBe(true);
+  });
+  it("nee als een ander programma op de poort antwoordt", async () => {
+    expect(await vraag(200, { name: "iets anders" })).toBe(false);
+    expect(await vraag(401, { fout: "login" })).toBe(false);
   });
 });
