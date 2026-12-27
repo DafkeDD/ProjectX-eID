@@ -4,9 +4,8 @@ Het eID-programma op de pc (de bridge) in Rust. Het doet hetzelfde als `dafke-ei
 [`packages/eid`](../packages/eid): zelfde HTTP-protocol op `127.0.0.1:47820`, zelfde commando's, zelfde
 instellingen en installatiemap. Websites en het npm-pakket `@dafkedd/eid` merken geen verschil.
 
-**Status:** staat naast het Node-programma. De gewone setup en de releases gebruiken nog Node. CI bouwt
-een aparte testsetup (`windows-setup-rust` bij elke run onder Actions); de overstap volgt pas na een
-test met een echte kaart (ticket #29).
+De Windows-setup en de releases bevatten dit programma. `npx dafke-eid` uit het pakket is de TypeScript-versie
+voor ontwikkelaars; tests houden beide gelijk. Elke CI-run heeft de setup als artifact `windows-setup`.
 
 ## Bouwen en testen
 
@@ -15,10 +14,10 @@ ook het pakket `libpcsclite-dev`, op Windows de C++ Build Tools van Visual Studi
 
 ```bash
 npm run test:bridge       # opmaak, clippy en unit-tests
-npm run test:programma    # bouwt beide programma's en vergelijkt hun antwoorden en uitvoer
+npm run test:programma    # bouwt beide versies en vergelijkt hun antwoorden en uitvoer
 npm run test:toestellen   # de toestellenpagina in een browser (eenmalig: npx playwright install chromium)
-npm run build:bridge      # build/installer/dafke-eid-rust-<os>-<arch>, met de websites ingebakken
-npm run build:installer -- --rust   # Windows: build/installer/projectx-eid-setup-rust.exe
+npm run build:bridge      # build/installer/dafke-eid-<os>-<arch>, met de websites ingebakken
+npm run build:installer   # Windows: public/downloads/projectx-eid-setup.exe
 ```
 
 ## Structuur
@@ -53,8 +52,7 @@ als hex. Zonder toestel kan je een meting nabootsen. De instellingen staan in `t
   vergelijkt status, headers, inhoud, logboek, uitvoer en exitcodes.
 - `packages/eid/tests/programma/kaartlezer.vergelijk.ts` (Linux) laat beide via PC/SC een nagebootste kaart lezen
   en vergelijkt ook elk commando dat de kaart krijgt, inclusief kaart eruit en erin en een foute PIN.
-- `scripts/test-rust-setup.ps1` (CI, Windows) installeert de testsetup over een Node-installatie, gaat
-  terug, en verwijdert alles.
+- `scripts/test-setup.ps1` (CI, Windows) werkt een oude release met het Node-programma bij, gaat terug, en
+  verwijdert alles.
 
-Bewust verschil: na `install` telt een programma met een token als "draait" (het Node-programma meldt
-dan ten onrechte van niet, ticket #30), en `skill` bestaat alleen in `npx dafke-eid`.
+Bewust verschil: `skill` bestaat alleen in `npx dafke-eid`; het icoontje naast de klok en de toestellen alleen hier.

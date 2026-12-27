@@ -62,8 +62,9 @@ geïnstalleerd, dan geeft dit door aan het verwijderprogramma van de setup.
 Dan hoeft niemand iets op te geven: dubbelklikken volstaat. De setup bevat hetzelfde programma en
 neemt de ingebakken instellingen dus mee.
 
-- Lokaal: `npm run build:exe -- --origin https://app.jouwdomein.be [--auth-origin https://sso.jouwdomein.be] [--token …] [--no-testpage]`
-- In de release-workflow: repository-variabelen **`DAFKE_EID_ORIGINS`** en **`DAFKE_EID_AUTH_ORIGINS`** (komma's).
+Zet de websites in `installer/eid-installer.json` (`origins`, `authOrigins`, `testpage`) en bouw met
+`npm run build:bridge` (alleen het programma) of `npm run build:installer` (de Windows-setup). Een token kan je niet
+inbakken: dat is niet geheim in een download. Geef het per pc mee met `/TOKEN=…`.
 
 ## Volgorde van instellingen
 

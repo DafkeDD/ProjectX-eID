@@ -10,28 +10,19 @@
    - `dafke-eid-setup-windows-x64.exe` (Windows-setup), `dafke-eid-windows-x64.exe` (los),
      `dafke-eid-macos-arm64`, `dafke-eid-macos-x64` (+ `.sha256`)
 
-## Programma lokaal bouwen
+## Programma en Windows-setup lokaal bouwen
+
+Vereist [Rust](https://rustup.rs) en Node 22 of 24, en voor de setup Windows met Inno Setup 6.3+
+(`winget install JRSoftware.InnoSetup`). Bouw op het doelplatform.
 
 ```bash
 npm ci
-npm run build:exe                                  # dist-bin/dafke-eid-<os>-<arch>[.exe]
-npm run build:exe -- --origin https://app.x.be     # met ingebakken websites
+npm run build:bridge      # build/installer/dafke-eid-<os>-<arch>[.exe], ±2 MB
+npm run build:installer   # alleen Windows: public/downloads/projectx-eid-setup.exe
 ```
 
-Bouw met **Node 22 of 24** en op het doelplatform (Windows-.exe op Windows, Mac op een Mac).
-Het programma bevat Node zelf, de bridge en de koffi-addon (±80–120 MB).
-
-## Windows-setup lokaal bouwen
-
-```powershell
-winget install JRSoftware.InnoSetup   # eenmalig, Inno Setup 6.3+
-npm run build:exe
-npm run build:setup                   # dist-bin/dafke-eid-setup-windows-x64.exe
-```
-
-Het script staat in `installer/dafke-eid.iss`. De setup pakt het programma uit `dist-bin` in, dus
-onderteken eerst het programma en daarna de setup (zo doet de release-workflow het). Verander de
-`AppId` nooit: daaraan herkent Windows een update.
+De websites komen uit `installer/eid-installer.json`. Het setupscript staat in `installer/dafke-eid.iss`.
+Onderteken eerst het programma en daarna de setup. Verander de `AppId` nooit: daaraan herkent Windows een update.
 
 ## Ondertekenen
 
@@ -49,9 +40,6 @@ Geheimen (Settings → Secrets and variables → Actions):
 | `APPLE_CERT_PASSWORD` | Wachtwoord van de .p12 |
 | `APPLE_SIGN_IDENTITY` | bv. `Developer ID Application: DafkeDD (TEAMID)` |
 | `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` | Voor notarisatie (`xcrun notarytool`) |
-
-macOS gebruikt de hardened runtime met `scripts/macos-entitlements.plist` (JIT voor Node, en het
-laden van de uitgepakte koffi-addon).
 
 Variabelen (niet geheim): `DAFKE_EID_ORIGINS` (websites die mogen lezen) en `DAFKE_EID_AUTH_ORIGINS`
 (websites die mogen aanmelden met PIN), met komma's.

@@ -2,7 +2,7 @@
 ; Overgenomen uit DafkeDD_EID (installer/dafke-eid.iss), zodat ProjectX-eID de setup zelf kan bouwen
 ; (lokaal en in de release-workflow). Wijzigingen daar ook hier overnemen.
 ;
-; Bouwen: npm run build:installer  (bouwt eerst het programma met scripts/build-exe.mjs)
+; Bouwen: npm run build:installer  (bouwt eerst het programma met scripts/build-bridge.mjs)
 ;
 ; Installeert per gebruiker, zonder administratorrechten, in %LOCALAPPDATA%\DafkeDD\eid. Daarna roept de
 ; setup `dafke-eid install --from-setup` aan voor autostart, snelkoppeling en config.json.

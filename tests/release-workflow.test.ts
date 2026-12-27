@@ -17,14 +17,14 @@ describe("release-workflow", () => {
   it("hangt de Windows-setup uit CI aan de release", () => {
     expect(ci).toMatch(/setup:[\s\S]*runs-on: windows-latest[\s\S]*npm run build:installer/);
     expect(ci).toContain("name: windows-setup");
-    expect(ci).toContain("needs: [check, setup, docker, bridge, setup-rust]");
+    expect(ci).toContain("needs: [check, setup, docker, bridge]");
     expect(release).toContain("name: windows-setup");
     expect(release).toMatch(/gh release create[^\n]*projectx-eid-setup-\$v\.exe/);
   });
   it("wacht niet met Start-Process -Wait op de setup (de bridge blijft draaien) en heeft tijdslimieten", () => {
     const code = ci.split("\n").filter((line) => !line.trim().startsWith("#"));
     expect(code.filter((line) => /Start-Process.*-Wait\b/.test(line))).toEqual([]);
-    expect(ci).toContain("WaitForExit(");
+    expect(readFileSync(new URL("../scripts/test-setup.ps1", import.meta.url), "utf8")).toContain("WaitForExit(");
     expect(ci.match(/timeout-minutes:/g)?.length).toBeGreaterThanOrEqual(3);
   });
   it("publiceert @dafkedd/eid naar npmjs.com en GitHub Packages, alleen nieuwe versies", () => {
@@ -34,8 +34,9 @@ describe("release-workflow", () => {
     expect(release).toMatch(/npm publish -w @dafkedd\/eid --registry https:\/\/npm\.pkg\.github\.com/);
     expect(release.match(/npm view "@dafkedd\/eid@\$version"/g)?.length).toBe(2);
   });
-  it("bouwt het pakket voor de Windows-setup", () => {
-    expect(ci).toMatch(/setup:[\s\S]*npm run build:eid[\s\S]*npm run build:installer/);
+  it("werkt in CI de laatste release met het Node-programma bij, met een vaste controlesom", () => {
+    expect(ci).toMatch(/setup:[\s\S]*npm run build:installer[\s\S]*releases\/download\/v0\.1\.2\/[\s\S]*Get-FileHash[\s\S]*test-setup\.ps1 -OldSetup/);
+    expect(ci).toMatch(/NODE_SETUP_SHA256: [0-9a-f]{64}\n/);
   });
   it("maakt geen release als de tag al bestaat", () => {
     expect(release).toContain("steps.version.outputs.exists == 'false'");

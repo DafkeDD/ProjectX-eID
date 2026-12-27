@@ -51,12 +51,12 @@ versies blokkeren ze niet meer. Eerder al geïnstalleerd met de waarschuwing? Do
 | `app/download/page.tsx` | Downloadpagina voor de Windows-setup (`/download`) |
 | `lib/releasenotes.ts` | Releasenotes per versie, in het Nederlands en het Frans |
 | `installer/eid-installer.json` | Websites die in de setup worden ingebakken |
-| `scripts/build-exe.mjs` | Bouwt het eID-programma (`npm run build:exe`) |
+| `scripts/build-bridge.mjs` | Bouwt het eID-programma (`npm run build:bridge`) |
 | `scripts/build-installer.mjs` | Bouwt de Windows-setup (`npm run build:installer`) |
 | `installer/dafke-eid.iss` | Inno Setup-script voor het eID-programma |
 | `tests/` | Vitest-tests met de virtuele kaart |
 | `packages/eid/` | Het pakket `@dafkedd/eid`: broncode, tests en docs (npm-workspace) |
-| `bridge/` | Het eID-programma in Rust, in opbouw naast het Node-programma ([uitleg](bridge/README.md)) |
+| `bridge/` | Het eID-programma voor eindgebruikers, in Rust ([uitleg](bridge/README.md)) |
 
 ## Installer voor eindgebruikers (Windows)
 
@@ -66,15 +66,15 @@ start daarna automatisch bij het aanmelden in Windows.
 
 1. De websites van ProjectX (lokaal, QA, ACC, productie) staan in `installer/eid-installer.json` (`origins`, en
    `authOrigins` als je aanmelden met PIN gebruikt).
-2. Eenmalig: `winget install JRSoftware.InnoSetup`.
+2. Eenmalig: `winget install JRSoftware.InnoSetup`, [Rust](https://rustup.rs) en de C++ Build Tools van Visual Studio.
 3. Bouwen (op Windows, Node 22 of 24):
 
    ```powershell
    npm run build:installer
    ```
 
-Alles zit in deze repo: het programma wordt gebouwd uit het meegeleverde pakket `@dafkedd/eid`
-(`npm run build:exe`, werkt op elk platform) en de setup uit `installer/dafke-eid.iss`.
+Alles zit in deze repo: het programma wordt gebouwd uit `bridge/` (Rust,
+`npm run build:bridge`, werkt op elk platform) en de setup uit `installer/dafke-eid.iss`.
 Je hoeft de setup meestal niet zelf te bouwen: CI bouwt en test hem op Windows bij elke PR, en
 elke release op GitHub bevat `projectx-eid-setup-<versie>.exe`.
 

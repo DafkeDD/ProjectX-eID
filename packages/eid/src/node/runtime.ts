@@ -55,7 +55,7 @@ export function runningInstalled(execPath = process.execPath, dir = appDir()): b
   return normalize(dirname(execPath)) === normalize(dir);
 }
 
-/** Instellingen die bij het bouwen in het programma gebakken werden (scripts/build-exe.mjs). */
+/** Instellingen die bij het bouwen in het programma gebakken werden. */
 export function embeddedConfig(): BridgeConfig {
   const raw = typeof __DAFKEDD_EID_EMBEDDED__ === "string" ? __DAFKEDD_EID_EMBEDDED__ : "{}";
   try {
