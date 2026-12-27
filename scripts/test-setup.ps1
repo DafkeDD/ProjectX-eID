@@ -1,6 +1,6 @@
-# Test (in CI, op Windows) de testsetup met het Rust-programma: over een Node-installatie heen, met
-# behoud van instellingen, terug naar Node, en verwijderen. Verandert de installatie van deze gebruiker!
-param([Parameter(Mandatory)][string]$NodeSetup, [Parameter(Mandatory)][string]$RustSetup, [Parameter(Mandatory)][string]$RustExe)
+# Test (in CI, op Windows) de setup: over een oude release met het Node-programma heen, met behoud van
+# instellingen, terug naar die release, en verwijderen. Verandert de installatie van deze gebruiker!
+param([Parameter(Mandatory)][string]$OldSetup, [Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$StandaloneExe)
 
 $ErrorActionPreference = "Stop"
 $dir = "$env:LOCALAPPDATA\DafkeDD\eid"
@@ -38,14 +38,14 @@ function ExpectGone {
 }
 $silent = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
 
-Write-Host "`n== Node-setup, met eigen instellingen"
-RunAndWait $NodeSetup ($silent + "/AUTHORIGINS=https://sso.voorbeeld.be") "Node-setup"
+Write-Host "`n== Oude release (Node), met eigen instellingen"
+RunAndWait $OldSetup ($silent + "/AUTHORIGINS=https://sso.voorbeeld.be") "oude setup"
 WaitFor { (Info).platform -like "*Node*" } "Node-programma draait"
 & $exe config --add-origin https://behouden.voorbeeld.be
 Expect ($LASTEXITCODE -eq 0) "website toegevoegd"
 
-Write-Host "`n== Rust-setup erover"
-RunAndWait $RustSetup $silent "Rust-setup"
+Write-Host "`n== Nieuwe setup erover"
+RunAndWait $Setup $silent "nieuwe setup"
 WaitFor { (Info).platform -like "*Rust*" } "Rust-programma draait"
 $info = Info
 Expect ($info.origins -contains "https://behouden.voorbeeld.be") "toegevoegde website behouden"
@@ -81,20 +81,20 @@ Start-Process wscript.exe -ArgumentList "//E:jscript", "//B", "`"$script`""
 WaitFor { (Info).platform -like "*Rust*" } "autostart start het programma"
 WaitFor { (TrayShown) -gt $before } "icoontje ook na het aanmelden"
 
-Write-Host "`n== Terug naar de Node-setup"
-RunAndWait $NodeSetup $silent "Node-setup"
+Write-Host "`n== Terug naar de oude release"
+RunAndWait $OldSetup $silent "oude setup"
 WaitFor { (Info).platform -like "*Node*" } "Node-programma draait weer"
 Expect ((Info).origins -contains "https://rust.voorbeeld.be") "instellingen behouden"
 
-Write-Host "`n== Rust-setup en verwijderen via Windows"
-RunAndWait $RustSetup $silent "Rust-setup"
+Write-Host "`n== Nieuwe setup en verwijderen via Windows"
+RunAndWait $Setup $silent "nieuwe setup"
 WaitFor { (Info).platform -like "*Rust*" } "Rust-programma draait"
 WaitFor { DeviceConnected } "toestel nog ingesteld na heen en terug"
 RunAndWait "$dir\unins000.exe" $silent "verwijderen"
 ExpectGone
 
 Write-Host "`n== Los programma, zonder setup"
-RunAndWait $RustExe @("install", "--silent") "install"
+RunAndWait $StandaloneExe @("install", "--silent", "--token", "geheim") "install met token"
 Expect ((Info).platform -like "*Rust*") "programma draait"
 Expect ((AppEntries) -eq 1) "vermelding in Apps"
 RunAndWait $exe @("uninstall", "--silent") "uninstall"

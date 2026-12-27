@@ -3,7 +3,7 @@
  *   1. opties op de opdrachtregel
  *   2. omgevingsvariabelen (DAFKE_EID_PORT, DAFKE_EID_ORIGINS, DAFKE_EID_AUTH_ORIGINS, DAFKE_EID_TOKEN, DAFKE_EID_TESTPAGE)
  *   3. config.json in de installatiemap (of --config)
- *   4. ingebakken bij het bouwen (scripts/build-exe.mjs --origin …)
+ *   4. ingebakken bij het bouwen (scripts/build-bridge.mjs)
  *   5. standaardwaarden
  */
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";

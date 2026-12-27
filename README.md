@@ -51,12 +51,12 @@ versions no longer block them. Upgraded npm after an earlier install? Run `npm r
 | `app/download/page.tsx` | Download page for the Windows setup (`/download`) |
 | `lib/releasenotes.ts` | Release notes per version, in Dutch and French |
 | `installer/eid-installer.json` | Websites baked into the setup |
-| `scripts/build-exe.mjs` | Builds the eID program (`npm run build:exe`) |
+| `scripts/build-bridge.mjs` | Builds the eID program (`npm run build:bridge`) |
 | `scripts/build-installer.mjs` | Builds the Windows setup (`npm run build:installer`) |
 | `installer/dafke-eid.iss` | Inno Setup script for the eID program |
 | `tests/` | Vitest tests with the virtual card |
 | `packages/eid/` | The `@dafkedd/eid` package: source, tests and docs (npm workspace) |
-| `bridge/` | The eID program in Rust, being built alongside the Node program ([details, in Dutch](bridge/README.md)) |
+| `bridge/` | The eID program for end users, in Rust ([details, in Dutch](bridge/README.md)) |
 
 ## Installer for end users (Windows)
 
@@ -66,15 +66,15 @@ the user signs in to Windows.
 
 1. ProjectX's websites (local, QA, ACC, production) are in `installer/eid-installer.json` (`origins`, and
    `authOrigins` if you use PIN login).
-2. Once: `winget install JRSoftware.InnoSetup`.
+2. Once: `winget install JRSoftware.InnoSetup`, [Rust](https://rustup.rs) and the Visual Studio C++ Build Tools.
 3. Build (on Windows, Node 22 or 24):
 
    ```powershell
    npm run build:installer
    ```
 
-Everything is in this repo: the program is built from the bundled `@dafkedd/eid` package
-(`npm run build:exe`, works on any platform) and the setup from `installer/dafke-eid.iss`.
+Everything is in this repo: the program is built from `bridge/` (Rust,
+`npm run build:bridge`, works on any platform) and the setup from `installer/dafke-eid.iss`.
 You usually don't need to build the setup yourself: CI builds and tests it on Windows for every PR,
 and every GitHub release contains `projectx-eid-setup-<version>.exe`.
 

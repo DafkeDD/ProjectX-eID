@@ -166,6 +166,12 @@ describe("met token en zonder testpagina", () => {
   ])("%s (%i)", async (_naam, status, ...vraag) => {
     expect((await vergelijk(servers, ...vraag)).status).toBe(status);
   });
+  it("de opdracht `test` ziet dat het programma draait", () => {
+    for (const p of beide) {
+      const { code, stderr } = voerUit(p, ["test", "--port", String(servers[p].port), "--token", "geheim", "--no-testpage"]);
+      expect([code, stderr]).toEqual([1, "De testpagina staat uit (--no-testpage).\n"]);
+    }
+  });
 });
 
 describe("zelfde opdrachtregel", () => {
@@ -213,7 +219,7 @@ describe("zelfde opdrachtregel", () => {
     expect(vergelijkUitvoer(args.split(" ")).code).toBe(code);
   });
 
-  // Niet op Windows: daar raakt dit het echte register en elk draaiend dafke-eid.exe (zie scripts/test-rust-setup.ps1).
+  // Niet op Windows: daar raakt dit het echte register en elk draaiend dafke-eid.exe (zie scripts/test-setup.ps1).
   it.runIf(process.platform === "linux")("uninstall", () => {
     expect(vergelijkUitvoer(["uninstall", "--keep-files"]).code).toBe(0);
     expect(vergelijkUitvoer(["uninstall"]).code).toBe(0);

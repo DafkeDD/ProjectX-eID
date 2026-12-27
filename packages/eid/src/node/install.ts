@@ -104,7 +104,9 @@ export function defaultInstallDeps(): InstallDeps {
     isRunning: async (port) => {
       try {
         const res = await fetch(`http://127.0.0.1:${port}/v1/status`, { signal: AbortSignal.timeout(1000) });
-        return res.ok && ((await res.json()) as { name?: string }).name === "dafke-eid";
+        const body = (await res.json()) as { name?: string; error?: { code?: string } };
+        // Met een ingesteld token weigert de bridge deze vraag: dan draait ze ook.
+        return res.ok ? body.name === "dafke-eid" : body.error?.code === "unauthorized";
       } catch {
         return false;
       }

@@ -13,6 +13,20 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.1.4",
+    date: "2026-12-27",
+    nl: [
+      "Het eID-programma is herschreven: veel kleiner (de setup gaat van 23 naar 2 MB) en het gebruikt minder geheugen. Een bestaande installatie wordt bijgewerkt en behoudt haar instellingen.",
+      "Nieuw icoontje naast de klok: je ziet of het programma draait en of je kaart in de lezer zit, en je opent er de testpagina's.",
+      "Nieuwe testpagina voor toestellen die metingen sturen via een COM-poort of als bestand in een map.",
+    ],
+    fr: [
+      "Le programme eID a été réécrit : il est beaucoup plus petit (l'installation passe de 23 à 2 Mo) et utilise moins de mémoire. Une installation existante est mise à jour et garde ses réglages.",
+      "Nouvelle icône à côté de l'horloge : elle indique si le programme tourne et si votre carte est dans le lecteur, et ouvre les pages de test.",
+      "Nouvelle page de test pour les appareils qui envoient des mesures par un port COM ou sous forme de fichier dans un dossier.",
+    ],
+  },
+  {
     version: "0.1.3",
     date: "2026-12-26",
     nl: ["De testomgevingen van ProjectX-Pasport (pasport-qa.dafkedd.be en pasport-acc.dafkedd.be) mogen je eID lezen en je laten aanmelden met PIN."],

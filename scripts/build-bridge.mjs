@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * Bouwt het eID-programma (dafke-eid) uit de Rust-code in bridge/, met de websites van ProjectX
- * ingebakken. Staat naast scripts/build-exe.mjs (Node) tot het Rust-programma het overneemt.
+ * ingebakken (installer/eid-installer.json).
  *
- *   npm run build:bridge [-- --out <map>]   → <map>/dafke-eid-rust-<os>-<arch>[.exe] (standaard build/installer)
+ *   npm run build:bridge [-- --out <map>]   → <map>/dafke-eid-<os>-<arch>[.exe] (standaard build/installer)
  *
  * Vereist: Rust (https://rustup.rs) en op Linux het pakket libpcsclite-dev.
  */
@@ -13,14 +13,22 @@ import { copyFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { embeddedSettings, exeFileName } from "./build-exe.mjs";
 import { readInstallerConfig } from "./build-installer.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** Andere naam dan het Node-programma, zodat ze naast elkaar in build/installer kunnen staan. */
-export function bridgeFileName(platform = process.platform, arch = process.arch) {
-  return exeFileName(platform, arch).replace("dafke-eid-", "dafke-eid-rust-");
+/** Wat in het programma gebakken wordt. Nooit een token: dat is niet geheim in een download. */
+export function embeddedSettings(config) {
+  const embedded = { origins: config.origins };
+  if (config.authOrigins.length) embedded.authOrigins = config.authOrigins;
+  if (!config.testpage) embedded.testpage = false;
+  return embedded;
+}
+
+/** Naam van het programma voor dit platform. */
+export function exeFileName(platform = process.platform, arch = process.arch) {
+  const os = platform === "win32" ? "windows" : platform === "darwin" ? "macos" : platform;
+  return `dafke-eid-${os}-${arch}${platform === "win32" ? ".exe" : ""}`;
 }
 
 export async function buildBridge({ outDir = join(ROOT, "build", "installer") } = {}) {
@@ -28,13 +36,13 @@ export async function buildBridge({ outDir = join(ROOT, "build", "installer") } 
   const version = JSON.parse(readFileSync(join(ROOT, "packages", "eid", "package.json"), "utf8")).version;
   // Vanuit bridge/, zodat cargo ook bridge/.cargo/config.toml leest.
   const cwd = join(ROOT, "bridge");
-  console.log(`▸ Rust-programma bouwen: dafke-eid ${version}`);
+  console.log(`▸ Programma bouwen: dafke-eid ${version}`);
   execFileSync("cargo", ["build", "--release", "--locked"], {
     cwd,
     stdio: "inherit",
     env: { ...process.env, DAFKE_EID_EMBEDDED: JSON.stringify(embeddedSettings(config)) },
   });
-  const exe = join(outDir, bridgeFileName());
+  const exe = join(outDir, exeFileName());
   mkdirSync(outDir, { recursive: true });
   copyFileSync(join(cwd, "target", "release", process.platform === "win32" ? "dafke-eid.exe" : "dafke-eid"), exe);
 

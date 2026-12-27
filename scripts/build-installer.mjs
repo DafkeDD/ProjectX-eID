@@ -5,11 +5,9 @@
  *
  *   npm run build:installer                → public/downloads/projectx-eid-setup.exe (+ .sha256)
  *   npm run build:installer -- --out <map> → setup in een andere map
- *   npm run build:installer -- --rust      → build/installer/projectx-eid-setup-rust.exe: testsetup met het
- *                                            programma uit bridge/ (Rust); de gewone setup blijft Node
  *
- * Alles zit in deze repo: het programma komt uit het pakket @dafkedd/eid (scripts/build-exe.mjs),
- * de setup uit installer/dafke-eid.iss. Vereist (alleen op Windows): Node 22 of 24 en Inno Setup 6.3+
+ * Alles zit in deze repo: het programma komt uit bridge/ (Rust, scripts/build-bridge.mjs), de setup
+ * uit installer/dafke-eid.iss. Vereist (alleen op Windows): Node 22 of 24, Rust en Inno Setup 6.3+
  * (winget install JRSoftware.InnoSetup), of het pad naar ISCC.exe in ISCC.
  *
  * Instellingen: installer/eid-installer.json. Er wordt bewust GEEN token ingebakken: iedereen die
@@ -52,11 +50,6 @@ export function readInstallerConfig(raw) {
   return { origins, authOrigins, testpage: raw.testpage !== false, setupName };
 }
 
-/** Dezelfde instellingen, andere bestandsnaam: de testsetup met het Rust-programma. */
-export function rustConfig(config) {
-  return { ...config, setupName: `${config.setupName}-rust` };
-}
-
 /** Het ISCC-commando dat de setup bouwt rond het programma `exe`. */
 export function setupCommand(config, { version, exe, outDir, iscc = "ISCC.exe", script = join(ROOT, "installer", "dafke-eid.iss") }) {
   return {
@@ -77,13 +70,11 @@ function findIscc() {
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { out: { type: "string" }, rust: { type: "boolean", default: false } } });
-  // De testsetup komt nooit in public/downloads: die map gaat mee in de website.
-  const outDir = resolve(values.out ?? (values.rust ? join(ROOT, "build", "installer") : join(ROOT, "public", "downloads")));
-  const settings = readInstallerConfig(JSON.parse(readFileSync(join(ROOT, "installer", "eid-installer.json"), "utf8")));
-  const config = values.rust ? rustConfig(settings) : settings;
+  const { values } = parseArgs({ options: { out: { type: "string" } } });
+  const outDir = resolve(values.out ?? join(ROOT, "public", "downloads"));
+  const config = readInstallerConfig(JSON.parse(readFileSync(join(ROOT, "installer", "eid-installer.json"), "utf8")));
   if (process.platform !== "win32") {
-    console.error("De setup kan alleen op Windows gebouwd worden (Inno Setup). Het programma alleen: node scripts/build-exe.mjs");
+    console.error("De setup kan alleen op Windows gebouwd worden (Inno Setup). Het programma alleen: npm run build:bridge");
     process.exit(1);
   }
   const iscc = findIscc();
@@ -91,9 +82,8 @@ async function main() {
     console.error("Inno Setup (ISCC.exe) niet gevonden. Installeer het met: winget install JRSoftware.InnoSetup\nof zet het pad in de omgevingsvariabele ISCC.");
     process.exit(1);
   }
-  const { exe, version } = values.rust
-    ? await (await import("./build-bridge.mjs")).buildBridge()
-    : await (await import("./build-exe.mjs")).buildExe();
+  const { buildBridge } = await import("./build-bridge.mjs");
+  const { exe, version } = await buildBridge();
   const step = setupCommand(config, { version, exe, outDir, iscc });
   console.log(`▸ Setup bouwen: ${[step.command, ...step.args].join(" ")}`);
   execFileSync(step.command, step.args, { stdio: "inherit" });
