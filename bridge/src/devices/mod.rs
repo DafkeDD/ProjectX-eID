@@ -12,11 +12,10 @@ mod nidek_xml;
 mod serial;
 mod tonoref;
 
-use crate::config::origin_key;
 use crate::error::{EidError, Result};
 use crate::logbook::Logbook;
-use crate::origin::{assert_pattern, match_origin};
-use crate::util::{base64, lock, now_iso};
+use crate::origin::{match_origin, parse_origins};
+use crate::util::{base64, lock, now_iso, read_json_file, write_json_file};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -28,7 +27,6 @@ use tokio::sync::broadcast;
 /// Groter is geen meting van een toestel.
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 const MAX_DEVICES: usize = 20;
-const MAX_ORIGINS: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SerialSettings {
@@ -156,24 +154,6 @@ fn parse_list(value: &Value) -> Result<Vec<Device>> {
         }
     }
     Ok(devices)
-}
-
-/// Ontleedt en controleert de websites die metingen mogen krijgen.
-fn parse_origins(value: &Value) -> Result<Vec<String>> {
-    let bad = |message: String| EidError::new("bad-request", message);
-    let list = value.as_array().ok_or_else(|| bad("Verwacht een lijst van websites".into()))?;
-    if list.len() > MAX_ORIGINS {
-        return Err(bad(format!("Hoogstens {MAX_ORIGINS} websites")));
-    }
-    let mut origins = Vec::new();
-    for origin in list {
-        let origin = origin_key(origin.as_str().unwrap_or(""));
-        assert_pattern(&origin).map_err(|_| bad(format!("Geen geldige website: \"{origin}\". Voorbeeld: https://app.voorbeeld.be")))?;
-        if !origins.contains(&origin) {
-            origins.push(origin);
-        }
-    }
-    Ok(origins)
 }
 
 #[derive(Debug, Clone)]
@@ -335,9 +315,7 @@ impl Devices {
             if !origins.is_empty() {
                 content.insert("origins".into(), json!(origins));
             }
-            let text = serde_json::to_string_pretty(&content).unwrap_or_default() + "\n";
-            let result = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(file, text));
-            result.map_err(|e| EidError::internal(format!("Kan {} niet schrijven: {e}", file.display())))?;
+            write_json_file(file, &content.into())?;
         }
         *lock(&self.origins) = origins;
         self.replace(&mut running, list);
@@ -454,14 +432,10 @@ impl Devices {
 }
 
 fn load(file: &Path) -> Result<(Vec<Device>, Vec<String>)> {
-    let wrong = |e: String| EidError::internal(format!("{}: {e}", file.display()));
-    let text = match std::fs::read_to_string(file) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
-        result => result.map_err(|e| wrong(e.to_string()))?,
-    };
-    let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| wrong("geen geldige JSON".into()))?;
-    let origins = value.get("origins").map_or(Ok(vec![]), parse_origins).map_err(|e| wrong(e.message))?;
-    Ok((parse_list(&value["devices"]).map_err(|e| wrong(e.message))?, origins))
+    let Some(value) = read_json_file(file)? else { return Ok(Default::default()) };
+    let origins = value.get("origins").map_or(Ok(vec![]), parse_origins);
+    let result = origins.and_then(|origins| Ok((parse_list(&value["devices"])?, origins)));
+    result.map_err(|e| EidError::internal(format!("{}: {}", file.display(), e.message)))
 }
 
 /// Namen van de COM-poorten op deze pc, met een omschrijving als die er is.

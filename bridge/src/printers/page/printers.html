@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Printers - DafkeDD</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/testpage.css">
+<link rel="stylesheet" href="/pagina.css">
+<script src="/pagina.js" defer></script>
+<script src="/printers.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Printers</h1>
+    <p class="muted">Kies per soort document een vaste printer. Websites drukken dan af zonder venster. Naar de <a href="/toestellen">toestellen</a>
+      of de <a href="/">eID-testpagina</a>.</p>
+    <p id="connection" class="muted" role="status">Verbinden…</p>
+  </header>
+
+  <form id="token-form" class="panel" hidden>
+    <label class="field">Token van dit programma <input id="token" type="password" autocomplete="off" required></label>
+    <div class="row"><button>Verbinden</button></div>
+  </form>
+
+  <section class="panel">
+    <h2>Soorten documenten</h2>
+    <p id="no-kinds" class="muted">Nog geen soorten documenten. Voeg er hieronder een toe.</p>
+    <ul id="kinds" class="list"></ul>
+    <p id="test-result" role="status"></p>
+    <p id="not-saved" class="muted" hidden>Het programma is niet geïnstalleerd: deze lijst verdwijnt als je het stopt.</p>
+  </section>
+
+  <form id="kind-form" class="panel">
+    <h2 id="form-title">Soort document toevoegen</h2>
+    <div class="fields">
+      <label class="field">Naam <input id="name" required maxlength="60" placeholder="Voorschrift" autocomplete="off"></label>
+      <label class="field">Soort
+        <select id="type"><option value="document">Document (PDF)</option><option value="label">Etiket</option><option value="ticket">Ticket</option></select>
+      </label>
+      <label class="field">Printer <select id="printer" required></select></label>
+      <label class="field">Lade <select id="tray"></select></label>
+      <label class="field">Papier <select id="paper"></select></label>
+      <label class="field" id="duplex-field">Zijden
+        <select id="duplex"><option value="">printerinstelling</option><option value="off">enkelzijdig</option><option value="long">dubbelzijdig, lange kant</option><option value="short">dubbelzijdig, korte kant</option></select>
+      </label>
+      <label class="field" id="width-field" hidden>Breedte (mm) <input id="width" type="number" min="10" max="300" step="0.1"></label>
+      <label class="field" id="height-field" hidden>Hoogte (mm) <input id="height" type="number" min="10" max="300" step="0.1"></label>
+      <p id="ticket-help" class="muted wide" hidden>Het papier afsnijden doet het stuurprogramma van de printer. Zet dat aan in Windows, bij de
+        voorkeursinstellingen van de printer.</p>
+    </div>
+    <p id="form-error" class="err" role="alert"></p>
+    <div class="row"><button id="save">Toevoegen</button> <button id="cancel" type="button" hidden>Annuleren</button></div>
+  </form>
+
+  <section class="panel">
+    <h2>Websites die mogen afdrukken</h2>
+    <p class="muted">Alleen deze websites kunnen iets naar deze printers sturen. Ze zien enkel de namen van de soorten documenten, nooit je printers.
+      Dit staat los van de websites die je eID mogen lezen of metingen krijgen.</p>
+    <p id="no-origins" class="muted">Nog geen websites: enkel deze pagina kan een test afdrukken.</p>
+    <ul id="origins" class="list"></ul>
+    <form id="origin-form">
+      <div class="fields"><label class="field wide">Adres van de website <input id="origin" type="text" inputmode="url" required placeholder="https://app.voorbeeld.be" autocomplete="off"></label></div>
+      <p id="origin-error" class="err" role="alert"></p>
+      <div class="row"><button>Website toelaten</button></div>
+    </form>
+  </section>
+</main>
+</body>
+</html>

@@ -15,7 +15,7 @@ ook het pakket `libpcsclite-dev`, op Windows de C++ Build Tools van Visual Studi
 ```bash
 npm run test:bridge       # opmaak, clippy en unit-tests
 npm run test:programma    # bouwt beide versies en vergelijkt hun antwoorden en uitvoer
-npm run test:toestellen   # de toestellenpagina in een browser (eenmalig: npx playwright install chromium)
+npm run test:toestellen   # de toestellen- en printerpagina in een browser (eenmalig: npx playwright install chromium)
 npm run build:bridge      # build/installer/dafke-eid-<os>-<arch>, met de websites ingebakken
 npm run build:installer   # Windows: public/downloads/projectx-eid-setup.exe
 ```
@@ -26,6 +26,8 @@ npm run build:installer   # Windows: public/downloads/projectx-eid-setup.exe
 | --- | --- |
 | `src/eid/` | Alles over de kaart: PC/SC (`pcsc.rs`), kaartcommando's en PIN (`card.rs`), gegevens ontleden (`parse.rs`), lezers volgen (`reader.rs`), diagnose, virtuele lezer (`mock.rs`) |
 | `src/devices/` | Toestellen die metingen sturen via een COM-poort (`serial.rs`) of als bestand in een map (`folder.rs`), mappen bekijken (`explorer.rs`), de waarden van een Tonoref (`tonoref.rs`, `nidek_xml.rs`, `measurement.rs`), en hun testpagina (`page/`) |
+| `src/printers/` | Afdrukken zonder venster: soorten documenten (`mod.rs`), etiketten en tickets opmaken (`label.rs`), het stuurprogramma van Windows (`windows.rs`), virtuele printers (`virtual_printers.rs`), en de printerpagina (`page/`) |
+| `src/page/` | Opmaak en code die beide pagina's delen |
 | `src/bridge.rs` | De HTTP-server en haar controles (Host, Origin, token) |
 | `src/origin.rs`, `src/config.rs`, `src/logbook.rs` | Toegelaten websites, instellingen, logboek |
 | `src/tray.rs` | Icoontje naast de klok (Windows, alleen als het programma geïnstalleerd is) |
@@ -92,6 +94,41 @@ Bij een **Nidek Tonoref II of III** bevat `measurement` de waarden, met `null` v
 - De as van R2 staat niet in het bericht en is berekend: loodrecht op R1. Pachymetrie wordt nog niet gelezen, ze staat wel in `text`.
 - Nog niet nagekeken met een echt toestel of een echt XML-bestand.
 
+## Afdrukken zonder venster
+
+Op `http://127.0.0.1:47820/printers` kies je per soort document (bv. "Voorschrift" of "Etiket") een printer, lade, papier en
+enkel- of dubbelzijdig, en druk je een test af. Elk merk werkt, want het gaat via het stuurprogramma van Windows; op Linux en macOS kan
+het nog niet. De instellingen staan in `printers.json` naast `config.json`. Een website mag afdrukken als haar adres op die pagina
+staat, los van de eID en de toestellen.
+
+```js
+const adres = "http://127.0.0.1:47820/v1/print";
+await fetch(adres); // { kinds: [{ name, type }] }: document, label of ticket; nooit de printers zelf
+await fetch(`${adres}/document?kind=Voorschrift&copies=2`, { method: "POST", headers: { "Content-Type": "application/pdf" }, body: pdf });
+await fetch(`${adres}/label`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ kind: "Etiket", lines: ["Montuur 123", "€ 199,00"], code: { type: "code128", value: "123" }, copies: 1 }),
+});
+```
+
+Lukt het niet, dan zegt `error.code` waarom, en kan de website het gewone afdrukvenster van de browser tonen:
+
+| Code | Status | Wat |
+| --- | --- | --- |
+| `print-unknown-kind` | 404 | Dit soort document is op de pc niet ingesteld |
+| `printer-missing` | 409 | De ingestelde printer bestaat niet meer |
+| `printer-offline` | 409 | De printer staat uit, op pauze, zonder papier of meldt een fout |
+| `print-failed` | 502 | De printer weigert de opdracht |
+| `bad-request` | 400 | Geen (leesbare) PDF, meer dan 20 MB of 50 exemplaren, of een etiket waar de tekst of code niet leesbaar op past |
+
+- Een PDF komt op ware grootte uit de printer, en alleen kleiner als het papier kleiner is. Hij wordt als beeld van hoogstens 400 punten per duim afgedrukt.
+- `code.type` is `qr` of `code128`. Een ticket is zo lang als nodig; het papier afsnijden doet het stuurprogramma.
+- De inhoud komt nooit in het logboek en het programma zet niets op schijf. Windows houdt een opdracht zelf even bij in zijn wachtrij, met de
+  naam "Dafke eID".
+- "Gelukt" betekent dat Windows de opdracht aannam. Valt de printer pas daarna uit, dan ziet de website dat niet.
+- Nog niet nagekeken op een echte printer; de tests op Windows gebruiken "Microsoft Print to PDF".
+
 ## Hoe we weten dat het hetzelfde doet
 
 - `packages/eid/tests/programma/programma.vergelijk.ts` stelt beide programma's dezelfde vragen en
@@ -101,4 +138,4 @@ Bij een **Nidek Tonoref II of III** bevat `measurement` de waarden, met `null` v
 - `scripts/test-setup.ps1` (CI, Windows) werkt een oude release met het Node-programma bij, gaat terug, en
   verwijdert alles.
 
-Bewust verschil: `skill` bestaat alleen in `npx dafke-eid`; het icoontje naast de klok en de toestellen alleen hier.
+Bewust verschil: `skill` bestaat alleen in `npx dafke-eid`; het icoontje naast de klok, de toestellen en de printers alleen hier.

@@ -9,6 +9,7 @@ mod error;
 mod install;
 mod logbook;
 mod origin;
+mod printers;
 mod tray;
 mod util;
 
@@ -17,6 +18,7 @@ use cli::{Outcome, Serve};
 use devices::Devices;
 use eid::reader::EidReader;
 use logbook::Logbook;
+use printers::Printers;
 use std::io::Write;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -51,7 +53,7 @@ fn main() -> ExitCode {
 }
 
 async fn serve(options: Serve) -> error::Result<()> {
-    let Serve { config, log_file, devices_file, mock, debug, installed } = options;
+    let Serve { config, log_file, devices_file, printers_file, mock, debug, installed } = options;
     let logbook = Arc::new(Logbook::new(log_file));
     let errors = logbook.clone();
     let on_error = Box::new(move |message: &str| {
@@ -62,7 +64,8 @@ async fn serve(options: Serve) -> error::Result<()> {
     });
     let reader = EidReader::start(cli::backend(mock), Duration::from_secs(1), on_error);
     let devices = Devices::start(devices_file, logbook.clone());
-    let (port, server) = Bridge::start(reader.clone(), devices.clone(), config.clone(), logbook.clone(), debug).await?;
+    let printers = Printers::start(printers_file, printers::spooler(mock), logbook.clone());
+    let (port, server) = Bridge::start(reader.clone(), devices.clone(), printers, config.clone(), logbook.clone(), debug).await?;
 
     let url = format!("http://127.0.0.1:{port}");
     let names: Vec<String> = reader.readers().into_iter().map(|r| r.name).collect();
