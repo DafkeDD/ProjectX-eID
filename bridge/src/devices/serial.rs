@@ -1,11 +1,13 @@
 //! Een toestel op een COM-poort (RS-232, ook via een USB-kabel).
 
-use super::{Link, SerialSettings, MAX_MESSAGE_BYTES};
+use super::{tonoref, Link, Model, SerialSettings, MAX_MESSAGE_BYTES};
 use serialport::{DataBits, ErrorKind, Parity, SerialPort, StopBits};
 use std::time::{Duration, Instant};
 
 /// Zo lang stilte = het bericht is af. Werkt voor elk toestel, zonder zijn eindtekens te kennen.
 const SILENCE: Duration = Duration::from_millis(300);
+/// Van een Tonoref kennen we het einde: hapert de lijn midden in een meting, dan wachten we wat langer.
+const SILENCE_UNFINISHED: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(2);
 
 pub fn run(settings: &SerialSettings, link: &Link) {
@@ -65,7 +67,9 @@ fn listen(port: &mut dyn SerialPort, link: &Link) -> std::io::Result<()> {
             Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) => {}
             Err(e) => return Err(e),
         }
-        if !received.is_empty() && (last.elapsed() >= SILENCE || received.len() >= MAX_MESSAGE_BYTES) {
+        let unfinished = link.model == Model::Tonoref && !tonoref::complete(&received);
+        let silence = if unfinished { SILENCE_UNFINISHED } else { SILENCE };
+        if !received.is_empty() && (last.elapsed() >= silence || received.len() >= MAX_MESSAGE_BYTES) {
             link.message(&received, None);
             received.clear();
         }

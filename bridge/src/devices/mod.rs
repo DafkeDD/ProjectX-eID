@@ -1,14 +1,19 @@
 //! Toestellen (bv. een autorefractor) die metingen sturen via een COM-poort of als bestand in een map.
 //! Staat los van de eID: elk toestel heeft een eigen draad, en een toestel dat hapert raakt niets anders.
 //!
-//! Metingen zijn medische gegevens: ze gaan alleen naar wie op dat moment luistert. NOOIT loggen of
+//! Metingen zijn medische gegevens: ze gaan alleen naar wie op dat moment luistert: de eigen testpagina
+//! en de websites die op deze pc voor toestellen zijn toegelaten (`origins`). NOOIT loggen of
 //! bewaren, ook geen bestandsnamen (daar kan een patiënt in staan).
 
 mod folder;
+mod measurement;
 mod serial;
+mod tonoref;
 
+use crate::config::origin_key;
 use crate::error::{EidError, Result};
 use crate::logbook::Logbook;
+use crate::origin::{assert_pattern, match_origin};
 use crate::util::{base64, lock, now_iso};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -21,6 +26,7 @@ use tokio::sync::broadcast;
 /// Groter is geen meting van een toestel.
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 const MAX_DEVICES: usize = 20;
+const MAX_ORIGINS: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SerialSettings {
@@ -47,9 +53,17 @@ pub enum Source {
     Folder(FolderSettings),
 }
 
+/// Welk toestel is het? Van een bekend toestel lezen we de waarden, van een ander geven we de tekst door.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Model {
+    Other,
+    Tonoref,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Device {
     pub name: String,
+    pub model: Model,
     pub source: Source,
 }
 
@@ -102,11 +116,16 @@ impl Device {
             }
             _ => return Err(bad(format!("{name}: kies COM-poort of map"))),
         };
-        Ok(Self { name, source })
+        let model = match value["model"].as_str() {
+            None | Some("") => Model::Other,
+            Some("tonoref") if matches!(source, Source::Serial(_)) => Model::Tonoref,
+            _ => return Err(bad(format!("{name}: dit soort toestel is niet gekend voor deze verbinding"))),
+        };
+        Ok(Self { name, model, source })
     }
 
     fn to_json(&self) -> Value {
-        match &self.source {
+        let mut json = match &self.source {
             Source::Serial(s) => json!({
                 "name": self.name, "type": "serial", "port": s.port, "baud": s.baud, "dataBits": s.data_bits,
                 "parity": s.parity, "stopBits": s.stop_bits, "ready": s.ready,
@@ -114,7 +133,11 @@ impl Device {
             Source::Folder(f) => json!({
                 "name": self.name, "type": "folder", "path": f.path.display().to_string(), "extension": f.extension,
             }),
+        };
+        if self.model == Model::Tonoref {
+            json["model"] = "tonoref".into();
         }
+        json
     }
 }
 
@@ -133,21 +156,36 @@ fn parse_list(value: &Value) -> Result<Vec<Device>> {
     Ok(devices)
 }
 
+/// Ontleedt en controleert de websites die metingen mogen krijgen.
+fn parse_origins(value: &Value) -> Result<Vec<String>> {
+    let bad = |message: String| EidError::new("bad-request", message);
+    let list = value.as_array().ok_or_else(|| bad("Verwacht een lijst van websites".into()))?;
+    if list.len() > MAX_ORIGINS {
+        return Err(bad(format!("Hoogstens {MAX_ORIGINS} websites")));
+    }
+    let mut origins = Vec::new();
+    for origin in list {
+        let origin = origin_key(origin.as_str().unwrap_or(""));
+        assert_pattern(&origin).map_err(|_| bad(format!("Geen geldige website: \"{origin}\". Voorbeeld: https://app.voorbeeld.be")))?;
+        if !origins.contains(&origin) {
+            origins.push(origin);
+        }
+    }
+    Ok(origins)
+}
+
 #[derive(Debug, Clone)]
 pub enum DeviceEvent {
     /// De toestand van een toestel veranderde.
     Status,
-    /// `simulated` komt van de testpagina en mag nooit naar een andere website gaan.
-    Message {
-        json: Arc<Value>,
-        #[allow(dead_code)]
-        simulated: bool,
-    },
+    /// `shared` = mag naar toegelaten websites; anders alleen naar de eigen testpagina.
+    Message { json: Arc<Value>, shared: bool },
 }
 
 /// Wat de draad van een toestel nodig heeft.
 struct Link {
     name: String,
+    model: Model,
     stop: AtomicBool,
     /// `Ok` = verbonden, `Err` = waarom niet.
     state: Mutex<std::result::Result<(), String>>,
@@ -188,16 +226,29 @@ impl Link {
 
     fn message(&self, data: &[u8], file: Option<&str>) {
         self.logbook.info(&format!("Toestel \"{}\": {} bytes ontvangen", self.name, data.len()));
-        let _ = self.events.send(message(&self.name, data, file, false));
+        let event = message(&self.name, self.model, data, file, false);
+        if let DeviceEvent::Message { json, .. } = &event {
+            if let Some(problem) = json["problem"].as_str() {
+                self.logbook.warn(&format!("Toestel \"{}\": meting geweigerd, {problem}", self.name));
+            }
+        }
+        let _ = self.events.send(event);
     }
 }
 
-fn message(device: &str, data: &[u8], file: Option<&str>, simulated: bool) -> DeviceEvent {
-    let json = json!({
+fn message(device: &str, model: Model, data: &[u8], file: Option<&str>, simulated: bool) -> DeviceEvent {
+    let mut json = json!({
         "device": device, "receivedAt": now_iso(), "simulated": simulated, "file": file,
         "text": decode(data), "data": base64(data),
     });
-    DeviceEvent::Message { json: Arc::new(json), simulated }
+    if model == Model::Tonoref {
+        match tonoref::parse(data) {
+            Ok(measurement) => json["measurement"] = measurement.to_json(),
+            Err(problem) => json["problem"] = problem.into(),
+        }
+    }
+    // Nagebootste metingen horen nooit in een dossier. Bestanden uit een map volgen in #33.
+    DeviceEvent::Message { json: Arc::new(json), shared: !simulated && file.is_none() }
 }
 
 /// Toestellen sturen ASCII, UTF-8, UTF-16 met BOM (XML van Nidek) of een oudere westerse tekenset.
@@ -226,6 +277,8 @@ pub struct Devices {
     /// Eigen bestand naast config.json, zodat het Node-programma het nooit overschrijft.
     file: Option<PathBuf>,
     running: Mutex<Vec<Running>>,
+    /// Websites die metingen mogen krijgen. Staat los van de websites die de eID mogen lezen.
+    origins: Mutex<Vec<String>>,
     /// Telt elke wijziging, zodat de pagina een ouder antwoord dat later aankomt kan negeren.
     revision: Arc<AtomicU64>,
     pub events: broadcast::Sender<DeviceEvent>,
@@ -235,31 +288,58 @@ pub struct Devices {
 impl Devices {
     /// Start met de bewaarde toestellen. Een kapot bestand houdt het programma niet tegen.
     pub fn start(file: Option<PathBuf>, logbook: Arc<Logbook>) -> Arc<Self> {
-        let devices =
-            Arc::new(Self { file, running: Mutex::default(), revision: Arc::default(), events: broadcast::channel(64).0, logbook });
+        let devices = Arc::new(Self {
+            file,
+            running: Mutex::default(),
+            origins: Mutex::default(),
+            revision: Arc::default(),
+            events: broadcast::channel(64).0,
+            logbook,
+        });
         match devices.file.as_deref().map(load).transpose() {
-            Ok(list) => devices.replace(&mut lock(&devices.running), list.unwrap_or_default()),
+            Ok(saved) => {
+                let (list, origins) = saved.unwrap_or_default();
+                *lock(&devices.origins) = origins;
+                devices.replace(&mut lock(&devices.running), list);
+            }
             Err(e) => devices.logbook.error(&e.message),
         }
         devices
     }
 
-    /// Vervangt alle toestellen en bewaart ze. Blokkeert tot de oude gestopt zijn.
-    pub fn set(&self, value: &Value) -> Result<()> {
-        let list = parse_list(value)?;
+    /// Vervangt alle toestellen (`devices`) en/of websites (`origins`) en bewaart ze; wat ontbreekt, blijft.
+    /// Blokkeert tot de oude toestellen gestopt zijn.
+    pub fn set(&self, request: &Value) -> Result<()> {
+        let given = |key: &str| Some(&request[key]).filter(|value| !value.is_null());
+        let new_origins = given("origins").map(parse_origins).transpose()?;
+        let new_list = match given("devices") {
+            None if new_origins.is_some() => None,
+            _ => Some(parse_list(&request["devices"])?),
+        };
         let mut running = lock(&self.running);
+        let origins = new_origins.unwrap_or_else(|| lock(&self.origins).clone());
+        let list = new_list.unwrap_or_else(|| running.iter().map(|r| r.device.clone()).collect());
         if let Some(file) = &self.file {
             let mut content = Map::new();
             content.insert("devices".into(), list.iter().map(Device::to_json).collect());
+            if !origins.is_empty() {
+                content.insert("origins".into(), json!(origins));
+            }
             let text = serde_json::to_string_pretty(&content).unwrap_or_default() + "\n";
             let result = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(file, text));
             result.map_err(|e| EidError::internal(format!("Kan {} niet schrijven: {e}", file.display())))?;
         }
+        *lock(&self.origins) = origins;
         self.replace(&mut running, list);
         self.revision.fetch_add(1, Ordering::SeqCst);
         drop(running);
         let _ = self.events.send(DeviceEvent::Status);
         Ok(())
+    }
+
+    /// Mag deze website metingen krijgen?
+    pub fn allows(&self, origin: &str) -> bool {
+        match_origin(origin, &lock(&self.origins))
     }
 
     fn replace(&self, running: &mut Vec<Running>, list: Vec<Device>) {
@@ -278,6 +358,7 @@ impl Devices {
     fn spawn(&self, device: Device) -> Running {
         let link = Arc::new(Link {
             name: device.name.clone(),
+            model: device.model,
             stop: AtomicBool::new(false),
             state: Mutex::new(Err("Verbinden…".into())),
             revision: self.revision.clone(),
@@ -302,27 +383,38 @@ impl Devices {
             json["problem"] = state.err().into();
             json
         });
-        json!({ "devices": devices.collect::<Vec<_>>(), "saved": self.file.is_some(), "revision": revision })
+        json!({
+            "devices": devices.collect::<Vec<_>>(), "origins": *lock(&self.origins),
+            "saved": self.file.is_some(), "revision": revision,
+        })
+    }
+
+    /// Wat een website mag weten: alleen de naam en of het toestel verbonden is, niet de poort of een foutmelding.
+    pub fn shared_json(&self) -> Value {
+        let list = lock(&self.running);
+        let serial = list.iter().filter(|r| matches!(r.device.source, Source::Serial(_)));
+        let devices = serial.map(|r| json!({ "name": r.device.name, "connected": lock(&r.link.state).is_ok() }));
+        json!({ "devices": devices.collect::<Vec<_>>() })
     }
 
     /// Bootst een meting na, om te testen zonder toestel.
     pub fn simulate(&self, name: &str, text: &str) -> Result<()> {
-        if !lock(&self.running).iter().any(|r| r.device.name == name) {
-            return Err(EidError::new("bad-request", format!("Geen toestel met de naam {name}")));
-        }
-        let _ = self.events.send(message(name, text.as_bytes(), None, true));
+        let model = lock(&self.running).iter().find(|r| r.device.name == name).map(|r| r.device.model);
+        let model = model.ok_or_else(|| EidError::new("bad-request", format!("Geen toestel met de naam {name}")))?;
+        let _ = self.events.send(message(name, model, text.as_bytes(), None, true));
         Ok(())
     }
 }
 
-fn load(file: &Path) -> Result<Vec<Device>> {
+fn load(file: &Path) -> Result<(Vec<Device>, Vec<String>)> {
     let wrong = |e: String| EidError::internal(format!("{}: {e}", file.display()));
     let text = match std::fs::read_to_string(file) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
         result => result.map_err(|e| wrong(e.to_string()))?,
     };
     let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| wrong("geen geldige JSON".into()))?;
-    parse_list(&value["devices"]).map_err(|e| wrong(e.message))
+    let origins = value.get("origins").map_or(Ok(vec![]), parse_origins).map_err(|e| wrong(e.message))?;
+    Ok((parse_list(&value["devices"]).map_err(|e| wrong(e.message))?, origins))
 }
 
 /// Namen van de COM-poorten op deze pc, met een omschrijving als die er is.
@@ -338,12 +430,17 @@ pub fn ports() -> Value {
     json!({ "ports": ports.collect::<Vec<_>>() })
 }
 
+#[cfg(all(test, unix))]
+pub fn tonoref_sample() -> Vec<u8> {
+    tonoref::tests::with_checksum(tonoref::tests::SAMPLE)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn folder(path: &Path) -> Value {
-        json!([{ "name": "Tonoref XML", "type": "folder", "path": path.display().to_string() }])
+        json!({ "devices": [{ "name": "Tonoref XML", "type": "folder", "path": path.display().to_string() }] })
     }
 
     fn temp(name: &str) -> PathBuf {
@@ -385,6 +482,7 @@ mod tests {
             (json!([{ "name": "a", "type": "serial", "port": "COM1", "baud": 1 }]), "instellingen"),
             (json!([{ "name": "a", "type": "serial", "port": "COM1", "baud": "x" }]), "instellingen"),
             (json!([{ "name": "a", "type": "serial", "port": "COM1", "parity": "mark" }]), "instellingen"),
+            (json!([{ "name": "a", "type": "serial", "port": "COM1", "model": "x" }]), "niet gekend"),
             (json!([{ "name": "a", "type": "folder", "path": "metingen" }]), "pad"),
             (
                 json!([{ "name": "a", "type": "serial", "port": "COM1" }, { "name": "A", "type": "serial", "port": "COM2" }]),
@@ -440,7 +538,7 @@ mod tests {
         // Bewaard: een nieuwe start kent het toestel nog. Weg uit de lijst = gestopt.
         let again = Devices::start(Some(settings), logbook);
         assert_eq!(again.to_json()["devices"][0]["name"], "Tonoref XML");
-        again.set(&json!([])).unwrap();
+        again.set(&json!({ "devices": [] })).unwrap();
         assert_eq!(again.to_json()["devices"], json!([]));
     }
 
@@ -462,6 +560,28 @@ mod tests {
         let logbook = Arc::new(Logbook::new(None));
         assert_eq!(Devices::start(Some(file), logbook.clone()).to_json()["devices"], json!([]));
         assert!(logbook.to_json().to_string().contains("geen geldige JSON"));
+    }
+
+    #[test]
+    fn websites_apart_van_toestellen_bewaren() {
+        let file = temp("websites").join("toestellen.json");
+        let devices = Devices::start(Some(file.clone()), Arc::new(Logbook::new(None)));
+        devices.set(&folder(&temp("websites-map"))).unwrap();
+        assert!(!devices.allows("https://app.be"), "zonder instelling krijgt niemand metingen");
+        devices.set(&json!({ "origins": ["https://App.be/", "https://app.be", "http://localhost:*"] })).unwrap();
+        for value in [json!(["*"]), json!(["app.be"]), json!([1]), json!("https://app.be"), json!(vec!["https://a.be"; 51])] {
+            assert_eq!(devices.set(&json!({ "origins": value })).unwrap_err().code, "bad-request");
+        }
+        assert!(devices.set(&json!({})).is_err());
+
+        let again = Devices::start(Some(file), Arc::new(Logbook::new(None)));
+        let json = again.to_json();
+        assert_eq!(
+            (&json["origins"], &json["devices"][0]["name"]),
+            (&json!(["https://app.be", "http://localhost:*"]), &json!("Tonoref XML"))
+        );
+        assert!(again.allows("https://app.be") && again.allows("http://localhost:3000") && !again.allows("https://evil.be"));
+        assert_eq!(again.shared_json(), json!({ "devices": [] }), "mappen nog niet voor websites");
     }
 
     #[test]
@@ -492,7 +612,7 @@ mod tests {
         drop(pc);
         let logbook = Arc::new(Logbook::new(None));
         let devices = Devices::start(None, logbook.clone());
-        devices.set(&json!([{ "name": "Tonoref", "type": "serial", "port": cable.display().to_string() }])).unwrap();
+        devices.set(&json!({ "devices": [{ "name": "Tonoref", "type": "serial", "port": cable.display().to_string() }] })).unwrap();
         let mut events = devices.events.subscribe();
         wait_connected(&devices, true);
 
