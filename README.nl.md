@@ -56,6 +56,7 @@ versies blokkeren ze niet meer. Eerder al geïnstalleerd met de waarschuwing? Do
 | `installer/dafke-eid.iss` | Inno Setup-script voor het eID-programma |
 | `tests/` | Vitest-tests met de virtuele kaart |
 | `packages/eid/` | Het pakket `@dafkedd/eid`: broncode, tests en docs (npm-workspace) |
+| `bridge/` | Het eID-programma in Rust, in opbouw naast het Node-programma ([uitleg](bridge/README.md)) |
 
 ## Installer voor eindgebruikers (Windows)
 

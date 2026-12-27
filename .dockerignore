@@ -6,6 +6,7 @@ node_modules
 **/.next
 out
 build
+bridge
 coverage
 *.tsbuildinfo
 .env*.local

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toestellen testen - DafkeDD</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/testpage.css">
+<link rel="stylesheet" href="/toestellen.css">
+<script src="/toestellen.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Toestellen testen</h1>
+    <p class="muted">Test een toestel op deze pc, zonder andere software. Naar de <a href="/">eID-testpagina</a>.</p>
+    <p id="connection" class="muted" role="status">Verbinden…</p>
+  </header>
+
+  <form id="token-form" class="panel" hidden>
+    <label class="field">Token van dit programma <input id="token" type="password" autocomplete="off" required></label>
+    <div class="row"><button>Verbinden</button></div>
+  </form>
+
+  <section class="panel">
+    <h2>Toestellen</h2>
+    <p id="no-devices" class="muted">Nog geen toestellen. Voeg er hieronder een toe.</p>
+    <ul id="devices" class="list"></ul>
+    <p id="not-saved" class="muted" hidden>Het programma is niet geïnstalleerd: deze lijst verdwijnt als je het stopt.</p>
+  </section>
+
+  <form id="device-form" class="panel">
+    <h2 id="form-title">Toestel toevoegen</h2>
+    <div class="fields">
+      <label class="field">Naam <input id="name" required maxlength="60" placeholder="Tonoref" autocomplete="off"></label>
+      <label class="field">Verbinding
+        <select id="type"><option value="serial">COM-poort (kabel)</option><option value="folder">Map met bestanden</option></select>
+      </label>
+    </div>
+    <div id="serial-fields" class="fields">
+      <label class="field">COM-poort <input id="port" list="ports" placeholder="COM3" autocomplete="off"><datalist id="ports"></datalist></label>
+      <label class="field">Snelheid (baud)
+        <select id="baud"><option>1200</option><option>2400</option><option>4800</option><option selected>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select>
+      </label>
+      <label class="field">Databits <select id="data-bits"><option selected>8</option><option>7</option></select></label>
+      <label class="field">Pariteit
+        <select id="parity"><option value="none">geen</option><option value="even">even</option><option value="odd">oneven</option></select>
+      </label>
+      <label class="field">Stopbits <select id="stop-bits"><option>1</option><option>2</option></select></label>
+      <label class="check"><input id="ready" type="checkbox" checked> Toestel laten weten dat de pc klaarstaat (DTR/RTS)</label>
+      <p id="ports-found" class="muted wide"></p>
+    </div>
+    <div id="folder-fields" class="fields" hidden>
+      <label class="field wide">Volledig pad van de map <input id="path" placeholder="D:\Metingen" autocomplete="off"></label>
+      <label class="field">Soort bestanden <input id="extension" value="xml" autocomplete="off"></label>
+      <p class="muted wide">Alleen nieuwe bestanden komen door. Het programma wijzigt of verwijdert niets in de map.</p>
+    </div>
+    <p id="form-error" class="err" role="alert"></p>
+    <div class="row"><button id="save">Toevoegen</button> <button id="cancel" type="button" hidden>Annuleren</button></div>
+  </form>
+
+  <form id="simulate-form" class="panel">
+    <h2>Meting nabootsen</h2>
+    <p class="muted">Zonder toestel testen. Komt alleen op deze pagina aan, nooit bij een andere website. Stuurtekens schrijf je als
+      <code>&lt;STX&gt;</code>, <code>&lt;CR&gt;</code> of <code>&lt;EOT&gt;</code>.</p>
+    <div class="fields">
+      <label class="field">Toestel <select id="simulate-device"></select></label>
+      <label class="field wide">Bericht <textarea id="simulate-text" rows="3">&lt;SOH&gt;TEST&lt;STX&gt;dit is een nagebootste meting&lt;EOT&gt;</textarea></label>
+    </div>
+    <p id="simulate-error" class="err" role="alert"></p>
+    <div class="row"><button id="simulate">Nabootsen</button></div>
+  </form>
+
+  <section class="panel">
+    <div class="row head"><h2>Ontvangen</h2> <button id="clear" type="button">Wissen</button></div>
+    <p class="muted">Druk op het toestel op afdrukken of verzenden. Niets wordt bewaard: sluit je deze pagina, dan is alles weg.</p>
+    <p id="no-messages" class="muted">Nog niets ontvangen.</p>
+    <ol id="messages" class="list" aria-live="polite"></ol>
+  </section>
+</main>
+</body>
+</html>

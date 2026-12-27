@@ -1,0 +1,17 @@
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 12px 0; align-items: end; }
+.field { display: grid; gap: 4px; min-width: 0; }
+.wide { grid-column: 1 / -1; }
+.field input, .field select, .field textarea { width: 100%; min-width: 0; }
+select, textarea { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg); }
+textarea, .message pre { font: 13px/1.5 ui-monospace, monospace; }
+:is(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a { color: var(--accent); }
+.head { justify-content: space-between; margin-top: 0; }
+.head h2 { margin: 0; }
+.device { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 0; }
+.device + .device, .message + .message { border-top: 1px solid var(--border); }
+.device > div:first-child { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.message { padding: 8px 0; min-width: 0; }
+.message pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow-y: auto; margin: 8px 0; }
+.control { color: var(--accent); }
+.err:empty { display: none; }

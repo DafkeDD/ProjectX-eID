@@ -1,0 +1,1227 @@
+{
+ "herkomst": {
+  "patronen": [
+   "https://app.voorbeeld.be",
+   "http://localhost:*",
+   "https://*.voorbeeld.be",
+   "https://x.be:8443",
+   "http://[::1]:3000",
+   " HTTPS://Groot.BE "
+  ],
+  "gevallen": [
+   {
+    "invoer": "https://app.voorbeeld.be",
+    "uitkomst": {
+     "ok": true
+    }
+   },
+   {
+    "invoer": "https://app.voorbeeld.be:443",
+    "uitkomst": {
+     "ok": true
+    }
+   },
+   {
+    "invoer": "https://app.voorbeeld.be:444",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "http://app.voorbeeld.be",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "HTTPS://APP.VOORBEELD.BE",
+    "uitkomst": {
+     "ok": true
+    }
+   },
+   {
+    "invoer": "http://localhost",
+    "uitkomst": {
+     "ok": true
+    }
+   },
+   {
+    "invoer": "http://localhost:3000",
+    "uitkomst": {
+     "ok": true
+    }
+   },
+   {
+    "invoer": "http://localhost:80",
+    "uitkomst": {
+     "ok": true
+    }
+   },
+   {
+    "invoer": "https://localhost:3000",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "http://localhost.evil.be:3000",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "https://voorbeeld.be",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "https://a.b.voorbeeld.be",
+    "uitkomst": {
+     "ok": true
+    }
+   },
+   {
+    "invoer": "https://evilvoorbeeld.be",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "https://voorbeeld.be.evil.com",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "https://x.be",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "https://x.be:8443",
+    "uitkomst": {
+     "ok": true
+    }
+   },
+   {
+    "invoer": "http://[::1]:3000",
+    "uitkomst": {
+     "ok": true
+    }
+   },
+   {
+    "invoer": "http://[::1]",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "https://groot.be",
+    "uitkomst": {
+     "ok": true
+    }
+   },
+   {
+    "invoer": "null",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "*",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "https://app.voorbeeld.be/",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "https://app.voorbeeld.be/pad",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "https://user@app.voorbeeld.be",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "https://app.voorbeeld.be:123456",
+    "uitkomst": {
+     "ok": false
+    }
+   },
+   {
+    "invoer": "ftp://app.voorbeeld.be",
+    "uitkomst": {
+     "ok": false
+    }
+   }
+  ]
+ },
+ "patroon": [
+  {
+   "invoer": "https://app.voorbeeld.be",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "http://localhost:*",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "https://*.voorbeeld.be",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "https://x.be:8443",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "http://[::1]:3000",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": " HTTPS://Groot.BE ",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "*",
+   "uitkomst": {
+    "fout": "internal",
+    "bericht": "Ongeldig origin-patroon: \"*\". Voorbeelden: https://app.voorbeeld.be, http://localhost:*, https://*.voorbeeld.be"
+   }
+  },
+  {
+   "invoer": "https://*",
+   "uitkomst": {
+    "fout": "internal",
+    "bericht": "Ongeldig origin-patroon: \"https://*\". Voorbeelden: https://app.voorbeeld.be, http://localhost:*, https://*.voorbeeld.be"
+   }
+  },
+  {
+   "invoer": "https://",
+   "uitkomst": {
+    "fout": "internal",
+    "bericht": "Ongeldig origin-patroon: \"https://\". Voorbeelden: https://app.voorbeeld.be, http://localhost:*, https://*.voorbeeld.be"
+   }
+  },
+  {
+   "invoer": "app.voorbeeld.be",
+   "uitkomst": {
+    "fout": "internal",
+    "bericht": "Ongeldig origin-patroon: \"app.voorbeeld.be\". Voorbeelden: https://app.voorbeeld.be, http://localhost:*, https://*.voorbeeld.be"
+   }
+  },
+  {
+   "invoer": "https://a.be/",
+   "uitkomst": {
+    "fout": "internal",
+    "bericht": "Ongeldig origin-patroon: \"https://a.be/\". Voorbeelden: https://app.voorbeeld.be, http://localhost:*, https://*.voorbeeld.be"
+   }
+  },
+  {
+   "invoer": "https://a.*.be",
+   "uitkomst": {
+    "fout": "internal",
+    "bericht": "Ongeldig origin-patroon: \"https://a.*.be\". Voorbeelden: https://app.voorbeeld.be, http://localhost:*, https://*.voorbeeld.be"
+   }
+  },
+  {
+   "invoer": "https://a.be:",
+   "uitkomst": {
+    "fout": "internal",
+    "bericht": "Ongeldig origin-patroon: \"https://a.be:\". Voorbeelden: https://app.voorbeeld.be, http://localhost:*, https://*.voorbeeld.be"
+   }
+  },
+  {
+   "invoer": "http://127.0.0.1:*",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "https://a_b.be",
+   "uitkomst": {
+    "fout": "internal",
+    "bericht": "Ongeldig origin-patroon: \"https://a_b.be\". Voorbeelden: https://app.voorbeeld.be, http://localhost:*, https://*.voorbeeld.be"
+   }
+  }
+ ],
+ "geboortedatum": [
+  {
+   "invoer": "15 MAAR 1985",
+   "uitkomst": {
+    "ok": {
+     "year": 1985,
+     "month": 3,
+     "day": 15
+    }
+   }
+  },
+  {
+   "invoer": "15 MARS 1985",
+   "uitkomst": {
+    "ok": {
+     "year": 1985,
+     "month": 3,
+     "day": 15
+    }
+   }
+  },
+  {
+   "invoer": "15.MÄR.1985",
+   "uitkomst": {
+    "ok": {
+     "year": 1985,
+     "month": 3,
+     "day": 15
+    }
+   }
+  },
+  {
+   "invoer": "15 MÄRZ 1985",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "01 FÉVR 1990",
+   "uitkomst": {
+    "ok": {
+     "year": 1990,
+     "month": 2,
+     "day": 1
+    }
+   }
+  },
+  {
+   "invoer": "3 AOÛT 2001",
+   "uitkomst": {
+    "ok": {
+     "year": 2001,
+     "month": 8,
+     "day": 3
+    }
+   }
+  },
+  {
+   "invoer": "MAAR 1985",
+   "uitkomst": {
+    "ok": {
+     "year": 1985,
+     "month": 3
+    }
+   }
+  },
+  {
+   "invoer": "1985",
+   "uitkomst": {
+    "ok": {
+     "year": 1985
+    }
+   }
+  },
+  {
+   "invoer": "00 00 1985",
+   "uitkomst": {
+    "ok": {
+     "year": 1985
+    }
+   }
+  },
+  {
+   "invoer": "00 MAAR 1985",
+   "uitkomst": {
+    "ok": {
+     "year": 1985,
+     "month": 3
+    }
+   }
+  },
+  {
+   "invoer": "12 00 1985",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "31 FEB 1985",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "29 FEB 2000",
+   "uitkomst": {
+    "ok": {
+     "year": 2000,
+     "month": 2,
+     "day": 29
+    }
+   }
+  },
+  {
+   "invoer": "29 FEB 1900",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "15 03 1985",
+   "uitkomst": {
+    "ok": {
+     "year": 1985,
+     "month": 3,
+     "day": 15
+    }
+   }
+  },
+  {
+   "invoer": "15-03-1985",
+   "uitkomst": {
+    "ok": {
+     "year": 1985,
+     "month": 3,
+     "day": 15
+    }
+   }
+  },
+  {
+   "invoer": "15/03/1985",
+   "uitkomst": {
+    "ok": {
+     "year": 1985,
+     "month": 3,
+     "day": 15
+    }
+   }
+  },
+  {
+   "invoer": "15 XYZ 1985",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "85",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "1 2 3 1985",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "15 DEZ 1700",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "  7  JUIN 1977 ",
+   "uitkomst": {
+    "ok": {
+     "year": 1977,
+     "month": 6,
+     "day": 7
+    }
+   }
+  },
+  {
+   "invoer": "007 JAN 1980",
+   "uitkomst": {
+    "ok": null
+   }
+  },
+  {
+   "invoer": "01 okt 1999",
+   "uitkomst": {
+    "ok": {
+     "year": 1999,
+     "month": 10,
+     "day": 1
+    }
+   }
+  },
+  {
+   "invoer": "15 MAI 85",
+   "uitkomst": {
+    "ok": null
+   }
+  }
+ ],
+ "kaartdatum": [
+  {
+   "invoer": "01.06.2024",
+   "uitkomst": {
+    "ok": "2024-06-01"
+   }
+  },
+  {
+   "invoer": " 01.06.2024 ",
+   "uitkomst": {
+    "ok": "2024-06-01"
+   }
+  },
+  {
+   "invoer": "1.6.2024",
+   "uitkomst": {
+    "fout": "invalid-data",
+    "bericht": "Ongeldige datum op de kaart: \"1.6.2024\""
+   }
+  },
+  {
+   "invoer": "31.04.2024",
+   "uitkomst": {
+    "fout": "invalid-data",
+    "bericht": "Ongeldige datum op de kaart: \"31.04.2024\""
+   }
+  },
+  {
+   "invoer": "29.02.2024",
+   "uitkomst": {
+    "ok": "2024-02-29"
+   }
+  },
+  {
+   "invoer": "29.02.2023",
+   "uitkomst": {
+    "fout": "invalid-data",
+    "bericht": "Ongeldige datum op de kaart: \"29.02.2023\""
+   }
+  },
+  {
+   "invoer": "01-06-2024",
+   "uitkomst": {
+    "fout": "invalid-data",
+    "bericht": "Ongeldige datum op de kaart: \"01-06-2024\""
+   }
+  },
+  {
+   "invoer": "",
+   "uitkomst": {
+    "fout": "invalid-data",
+    "bericht": "Ongeldige datum op de kaart: \"\""
+   }
+  },
+  {
+   "invoer": "01.13.2024",
+   "uitkomst": {
+    "fout": "invalid-data",
+    "bericht": "Ongeldige datum op de kaart: \"01.13.2024\""
+   }
+  }
+ ],
+ "rijksregisternummer": [
+  {
+   "invoer": "85031512369",
+   "uitkomst": {
+    "ok": {
+     "valid": true,
+     "century": 1900,
+     "formatted": "85.03.15-123.69"
+    }
+   }
+  },
+  {
+   "invoer": "85.03.15-123.69",
+   "uitkomst": {
+    "ok": {
+     "valid": true,
+     "century": 1900,
+     "formatted": "85.03.15-123.69"
+    }
+   }
+  },
+  {
+   "invoer": "85031512368",
+   "uitkomst": {
+    "ok": {
+     "valid": false,
+     "century": null,
+     "formatted": "85.03.15-123.68"
+    }
+   }
+  },
+  {
+   "invoer": "00010100105",
+   "uitkomst": {
+    "ok": {
+     "valid": true,
+     "century": 2000,
+     "formatted": "00.01.01-001.05"
+    }
+   }
+  },
+  {
+   "invoer": "00010100181",
+   "uitkomst": {
+    "ok": {
+     "valid": false,
+     "century": null,
+     "formatted": "00.01.01-001.81"
+    }
+   }
+  },
+  {
+   "invoer": "123",
+   "uitkomst": {
+    "ok": {
+     "valid": false,
+     "century": null,
+     "formatted": "123"
+    }
+   }
+  },
+  {
+   "invoer": "",
+   "uitkomst": {
+    "ok": {
+     "valid": false,
+     "century": null,
+     "formatted": ""
+    }
+   }
+  },
+  {
+   "invoer": "abcdefghijk",
+   "uitkomst": {
+    "ok": {
+     "valid": false,
+     "century": null,
+     "formatted": "abcdefghijk"
+    }
+   }
+  }
+ ],
+ "pinblok": [
+  {
+   "invoer": "1234",
+   "uitkomst": {
+    "ok": "241234ffffffffff"
+   }
+  },
+  {
+   "invoer": "123456",
+   "uitkomst": {
+    "ok": "26123456ffffffff"
+   }
+  },
+  {
+   "invoer": "123456789012",
+   "uitkomst": {
+    "ok": "2c123456789012ff"
+   }
+  },
+  {
+   "invoer": "123",
+   "uitkomst": {
+    "fout": "bad-request",
+    "bericht": "Een PIN heeft 4 tot 12 cijfers"
+   }
+  },
+  {
+   "invoer": "1234567890123",
+   "uitkomst": {
+    "fout": "bad-request",
+    "bericht": "Een PIN heeft 4 tot 12 cijfers"
+   }
+  },
+  {
+   "invoer": "12a4",
+   "uitkomst": {
+    "fout": "bad-request",
+    "bericht": "Een PIN heeft 4 tot 12 cijfers"
+   }
+  },
+  {
+   "invoer": "",
+   "uitkomst": {
+    "fout": "bad-request",
+    "bericht": "Een PIN heeft 4 tot 12 cijfers"
+   }
+  }
+ ],
+ "adres": [
+  {
+   "invoer": "0002000201134b65726b73747261617420313220627573203302053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "Kerkstraat 12 bus 3",
+     "street": "Kerkstraat",
+     "houseNumber": "12",
+     "box": "3",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "000200020110527565206465206c61204c6f6920313602053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "Rue de la Loi 16",
+     "street": "Rue de la Loi",
+     "houseNumber": "16",
+     "box": "",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "00020002010f4b65726b7374726161742031322f3302053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "Kerkstraat 12/3",
+     "street": "Kerkstraat",
+     "houseNumber": "12",
+     "box": "3",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "0002000201164176656e7565204c6f7569736520353420627465203202053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "Avenue Louise 54 bte 2",
+     "street": "Avenue Louise",
+     "houseNumber": "54",
+     "box": "2",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "00020002011a4176656e7565204c6f7569736520353420626fc3ae746520324202053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "Avenue Louise 54 boîte 2B",
+     "street": "Avenue Louise",
+     "houseNumber": "54",
+     "box": "2B",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "00020002011a4176656e7565204c6f7569736520353420424fc38e544520324202053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "Avenue Louise 54 BOÎTE 2B",
+     "street": "Avenue Louise",
+     "houseNumber": "54",
+     "box": "2B",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "00020002010a53747261617420312d3302053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "Straat 1-3",
+     "street": "Straat",
+     "houseNumber": "1-3",
+     "box": "",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "00020002010a5374726161742031324102053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "Straat 12A",
+     "street": "Straat",
+     "houseNumber": "12A",
+     "box": "",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "00020002010c506c65696e2031393435203702053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "Plein 1945 7",
+     "street": "Plein 1945",
+     "houseNumber": "7",
+     "box": "",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "00020002010d5a6f6e646572206e756d6d657202053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "Zonder nummer",
+     "street": "Zonder nummer",
+     "houseNumber": "",
+     "box": "",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "000200020102313202053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "12",
+     "street": "12",
+     "houseNumber": "",
+     "box": "",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "0002000201154b65726b73747261617420203132202020622e203402053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "Kerkstraat  12   b. 4",
+     "street": "Kerkstraat",
+     "houseNumber": "12",
+     "box": "4",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "000200020113527565203520626973203720626f7820412e3102053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "Rue 5 bis 7 box A.1",
+     "street": "Rue 5 bis",
+     "houseNumber": "7",
+     "box": "A.1",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "000200020108446f7270c2a0313202053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "Dorp 12",
+     "street": "Dorp",
+     "houseNumber": "12",
+     "box": "",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "00020002010002053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "",
+     "street": "",
+     "houseNumber": "",
+     "box": "",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "0002000201114b65726b7374726161742031322062757302053130303020030b42727578656c6c65730000420201ff",
+   "uitkomst": {
+    "ok": {
+     "streetAndNumber": "Kerkstraat 12 bus",
+     "street": "Kerkstraat",
+     "houseNumber": "12",
+     "box": "us",
+     "zipCode": "1000",
+     "municipality": "Bruxelles",
+     "unknownFields": {
+      "42": "01ff"
+     }
+    }
+   }
+  }
+ ],
+ "identiteit": [
+  {
+   "invoer": "00020003010c3539323030303030303039370210534c494e33660013931d2c2e43d53a00030a30312e30362e32303234040a30312e30362e32303334050447656e74060b3835303331353132333639070853706563696d656e080a4a616e2050696574657209014b0a0442656c670b0447656e740c0c3135204d41415220313938350d014d0e000f01311001301130d4ac8560609997def1dfc5b24ebd828ccf0eae616f83ca141c9e92098a76424a50b67173159a2a8525cd4a2ba8dd28180000000000000000000000000000000000",
+   "uitkomst": {
+    "ok": {
+     "cardNumber": "592000000097",
+     "chipNumber": "534C494E33660013931D2C2E43D53A00",
+     "validFrom": "2024-06-01",
+     "validUntil": "2034-06-01",
+     "issuingMunicipality": "Gent",
+     "nationalNumber": "85031512369",
+     "lastName": "Specimen",
+     "firstNames": "Jan Pieter",
+     "thirdNameInitial": "K",
+     "nationality": "Belg",
+     "placeOfBirth": "Gent",
+     "dateOfBirth": {
+      "year": 1985,
+      "month": 3,
+      "day": 15
+     },
+     "dateOfBirthRaw": "15 MAAR 1985",
+     "gender": "male",
+     "genderCode": "M",
+     "nobleCondition": "",
+     "documentType": "1",
+     "specialStatus": "0",
+     "photoHash": "d4ac8560609997def1dfc5b24ebd828ccf0eae616f83ca141c9e92098a76424a50b67173159a2a8525cd4a2ba8dd2818",
+     "duplicate": "",
+     "specialOrganisation": "",
+     "memberOfFamily": "",
+     "dateAndCountryOfProtection": "",
+     "unknownFields": {}
+    }
+   }
+  },
+  {
+   "invoer": "00020003010c3539323030303030303039370210534c494e33660013931d2c2e43d53a00030a30312e30362e32303234040a30312e30362e32303334050447656e74060b3835303331353132333639070853706563696d656e080a4a616e2050696574657209014b0a0442656c670b0447656e740c0c3135204d41415220313938350d014d0e000f01311001301130d4ac8560609997def1dfc5b24ebd828ccf0eae616f83ca141c9e92098a76424a50b67173159a2a8525cd4a2ba8dd28181a02abcd00000000000000000000000000",
+   "uitkomst": {
+    "ok": {
+     "cardNumber": "592000000097",
+     "chipNumber": "534C494E33660013931D2C2E43D53A00",
+     "validFrom": "2024-06-01",
+     "validUntil": "2034-06-01",
+     "issuingMunicipality": "Gent",
+     "nationalNumber": "85031512369",
+     "lastName": "Specimen",
+     "firstNames": "Jan Pieter",
+     "thirdNameInitial": "K",
+     "nationality": "Belg",
+     "placeOfBirth": "Gent",
+     "dateOfBirth": {
+      "year": 1985,
+      "month": 3,
+      "day": 15
+     },
+     "dateOfBirthRaw": "15 MAAR 1985",
+     "gender": "male",
+     "genderCode": "M",
+     "nobleCondition": "",
+     "documentType": "1",
+     "specialStatus": "0",
+     "photoHash": "d4ac8560609997def1dfc5b24ebd828ccf0eae616f83ca141c9e92098a76424a50b67173159a2a8525cd4a2ba8dd2818",
+     "duplicate": "",
+     "specialOrganisation": "",
+     "memberOfFamily": "",
+     "dateAndCountryOfProtection": "",
+     "unknownFields": {
+      "1a": "abcd"
+     }
+    }
+   }
+  },
+  {
+   "invoer": "00020003010c3539323030303030303039370210534c494e33660013931d2c2e43d53a00030a30312e30362e32303234040a30312e30362e32303334050447656e74060b3835303331353132333639070f4dc3bc6c6c65722dc4866f7369c487080a4a616e2050696574657209000a0442656c670b0447656e740c094d41415220313938350d01560e000f01311001301130d4ac8560609997def1dfc5b24ebd828ccf0eae616f83ca141c9e92098a76424a50b67173159a2a8525cd4a2ba8dd28180000000000000000000000000000",
+   "uitkomst": {
+    "ok": {
+     "cardNumber": "592000000097",
+     "chipNumber": "534C494E33660013931D2C2E43D53A00",
+     "validFrom": "2024-06-01",
+     "validUntil": "2034-06-01",
+     "issuingMunicipality": "Gent",
+     "nationalNumber": "85031512369",
+     "lastName": "Müller-Ćosić",
+     "firstNames": "Jan Pieter",
+     "thirdNameInitial": "",
+     "nationality": "Belg",
+     "placeOfBirth": "Gent",
+     "dateOfBirth": {
+      "year": 1985,
+      "month": 3
+     },
+     "dateOfBirthRaw": "MAAR 1985",
+     "gender": "female",
+     "genderCode": "V",
+     "nobleCondition": "",
+     "documentType": "1",
+     "specialStatus": "0",
+     "photoHash": "d4ac8560609997def1dfc5b24ebd828ccf0eae616f83ca141c9e92098a76424a50b67173159a2a8525cd4a2ba8dd2818",
+     "duplicate": "",
+     "specialOrganisation": "",
+     "memberOfFamily": "",
+     "dateAndCountryOfProtection": "",
+     "unknownFields": {}
+    }
+   }
+  },
+  {
+   "invoer": "00020003010c3539323030303030303039370210534c494e33660013931d2c2e43d53a00030a30312e30362e32303234040a30312e30362e32303334050447656e74060b3835303331353132333639070853706563696d656e080a4a616e2050696574657209014b0a0442656c670b0447656e740c0c3135204d41415220313938350d01770e000f01311001301130d4ac8560609997def1dfc5b24ebd828ccf0eae616f83ca141c9e92098a76424a50b67173159a2a8525cd4a2ba8dd28180000000000000000000000000000000000",
+   "uitkomst": {
+    "ok": {
+     "cardNumber": "592000000097",
+     "chipNumber": "534C494E33660013931D2C2E43D53A00",
+     "validFrom": "2024-06-01",
+     "validUntil": "2034-06-01",
+     "issuingMunicipality": "Gent",
+     "nationalNumber": "85031512369",
+     "lastName": "Specimen",
+     "firstNames": "Jan Pieter",
+     "thirdNameInitial": "K",
+     "nationality": "Belg",
+     "placeOfBirth": "Gent",
+     "dateOfBirth": {
+      "year": 1985,
+      "month": 3,
+      "day": 15
+     },
+     "dateOfBirthRaw": "15 MAAR 1985",
+     "gender": "female",
+     "genderCode": "w",
+     "nobleCondition": "",
+     "documentType": "1",
+     "specialStatus": "0",
+     "photoHash": "d4ac8560609997def1dfc5b24ebd828ccf0eae616f83ca141c9e92098a76424a50b67173159a2a8525cd4a2ba8dd2818",
+     "duplicate": "",
+     "specialOrganisation": "",
+     "memberOfFamily": "",
+     "dateAndCountryOfProtection": "",
+     "unknownFields": {}
+    }
+   }
+  },
+  {
+   "invoer": "00020003010c3539323030303030303039370210534c494e33660013931d2c2e43d53a00030a30312e30362e32303234040a30312e30362e32303334050447656e74060b3835303331353132333639070853706563696d656e080a4a616e2050696574657209014b0a0442656c670b0447656e740c0c3135204d41415220313938350d01580e000f01311001301130d4ac8560609997def1dfc5b24ebd828ccf0eae616f83ca141c9e92098a76424a50b67173159a2a8525cd4a2ba8dd28180000000000000000000000000000000000",
+   "uitkomst": {
+    "ok": {
+     "cardNumber": "592000000097",
+     "chipNumber": "534C494E33660013931D2C2E43D53A00",
+     "validFrom": "2024-06-01",
+     "validUntil": "2034-06-01",
+     "issuingMunicipality": "Gent",
+     "nationalNumber": "85031512369",
+     "lastName": "Specimen",
+     "firstNames": "Jan Pieter",
+     "thirdNameInitial": "K",
+     "nationality": "Belg",
+     "placeOfBirth": "Gent",
+     "dateOfBirth": {
+      "year": 1985,
+      "month": 3,
+      "day": 15
+     },
+     "dateOfBirthRaw": "15 MAAR 1985",
+     "gender": "unknown",
+     "genderCode": "X",
+     "nobleCondition": "",
+     "documentType": "1",
+     "specialStatus": "0",
+     "photoHash": "d4ac8560609997def1dfc5b24ebd828ccf0eae616f83ca141c9e92098a76424a50b67173159a2a8525cd4a2ba8dd2818",
+     "duplicate": "",
+     "specialOrganisation": "",
+     "memberOfFamily": "",
+     "dateAndCountryOfProtection": "",
+     "unknownFields": {}
+    }
+   }
+  },
+  {
+   "invoer": "00020003010c3539323030303030303039370210534c494e33660013931d2c2e43d53a00030a30312e30362e32303234040a30312e30362e32303334050447656e740603313233070853706563696d656e080a4a616e2050696574657209014b0a0442656c670b0447656e740c0c3135204d41415220313938350d014d0e000f01311001301130d4ac8560609997def1dfc5b24ebd828ccf0eae616f83ca141c9e92098a76424a50b67173159a2a8525cd4a2ba8dd281800000000000000000000000000000000000000000000000000",
+   "uitkomst": {
+    "fout": "invalid-data",
+    "bericht": "Identiteitsbestand bevat geen geldig rijksregisternummer"
+   }
+  },
+  {
+   "invoer": "00020003010c3539323030303030303039370210534c494e33660013931d2c2e43d53a00030a30312e30362e32303234040a30312e30362e32303334050447656e74060f38352e30332e31352d3132332e3639070853706563696d656e080a4a616e2050696574657209014b0a0442656c670b0447656e740c0c3135204d41415220313938350d014d0e000f01311001301130d4ac8560609997def1dfc5b24ebd828ccf0eae616f83ca141c9e92098a76424a50b67173159a2a8525cd4a2ba8dd281800000000000000000000000000",
+   "uitkomst": {
+    "ok": {
+     "cardNumber": "592000000097",
+     "chipNumber": "534C494E33660013931D2C2E43D53A00",
+     "validFrom": "2024-06-01",
+     "validUntil": "2034-06-01",
+     "issuingMunicipality": "Gent",
+     "nationalNumber": "85031512369",
+     "lastName": "Specimen",
+     "firstNames": "Jan Pieter",
+     "thirdNameInitial": "K",
+     "nationality": "Belg",
+     "placeOfBirth": "Gent",
+     "dateOfBirth": {
+      "year": 1985,
+      "month": 3,
+      "day": 15
+     },
+     "dateOfBirthRaw": "15 MAAR 1985",
+     "gender": "male",
+     "genderCode": "M",
+     "nobleCondition": "",
+     "documentType": "1",
+     "specialStatus": "0",
+     "photoHash": "d4ac8560609997def1dfc5b24ebd828ccf0eae616f83ca141c9e92098a76424a50b67173159a2a8525cd4a2ba8dd2818",
+     "duplicate": "",
+     "specialOrganisation": "",
+     "memberOfFamily": "",
+     "dateAndCountryOfProtection": "",
+     "unknownFields": {}
+    }
+   }
+  },
+  {
+   "invoer": "00020003010c3539323030303030303039370210534c494e33660013931d2c2e43d53a00030a30312e30362e32303234040a33312e30322e32303330050447656e74060b3835303331353132333639070853706563696d656e080a4a616e2050696574657209014b0a0442656c670b0447656e740c0c3135204d41415220313938350d014d0e000f01311001301130d4ac8560609997def1dfc5b24ebd828ccf0eae616f83ca141c9e92098a76424a50b67173159a2a8525cd4a2ba8dd28180000000000000000000000000000000000",
+   "uitkomst": {
+    "fout": "invalid-data",
+    "bericht": "Ongeldige datum op de kaart: \"31.02.2030\""
+   }
+  },
+  {
+   "invoer": "0105ab",
+   "uitkomst": {
+    "fout": "invalid-data",
+    "bericht": "TLV: waarde van tag 0x1 loopt voorbij het einde"
+   }
+  },
+  {
+   "invoer": "01ffffffffff00",
+   "uitkomst": {
+    "fout": "invalid-data",
+    "bericht": "TLV: lengteveld te lang"
+   }
+  },
+  {
+   "invoer": "",
+   "uitkomst": {
+    "fout": "invalid-data",
+    "bericht": "Identiteitsbestand bevat geen geldig rijksregisternummer"
+   }
+  }
+ ],
+ "certificaat": [
+  {
+   "invoer": "MIIDezCCAmOgAwIBAgIUI43zqCPX89+wnyJyBVAVFd0MWvkwDQYJKoZIhvcNAQELBQAwLzELMAkGA1UEBhMCQkUxIDAeBgNVBAMMF0RhZmtlREQgVEVTVCBDaXRpemVuIENBMB4XDTI2MTAwNDE5MTM1NVoXDTM2MTAwMTE5MTM1NVowczELMAkGA1UEBhMCQkUxJjAkBgNVBAMMHUphbiBTcGVjaW1lbiAoQXV0aGVudGljYXRpb24pMREwDwYDVQQEDAhTcGVjaW1lbjETMBEGA1UEKgwKSmFuIFBpZXRlcjEUMBIGA1UEBRMLODUwMzE1MTIzNjkwdjAQBgcqhkjOPQIBBgUrgQQAIgNiAASM5pQsv1OVOKwp1U7qiOjL63hrLIC/Z6xG2fMt6iGHRJgBapHqFxNXUmcMCE2MrFsr8O/aOLTo/ZcRVTU31BYJGKNhgqKP26+W51A4l6s2BsFI4Y6dXdV5W5n5OKZabZejgfgwgfUwDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwIwFAYDVR0gBA0wCzAJBgdgOAwBAQICMB8GA1UdIwQYMBaAFOdLZX3UxZF5KV4mYnYNc6uKmXw/MGoGCCsGAQUFBwEBBF4wXDAkBggrBgEFBQcwAYYYaHR0cDovL29jc3AudGVzdC5pbnZhbGlkMDQGCCsGAQUFBzAChihodHRwOi8vY2VydHMudGVzdC5pbnZhbGlkL2NpdGl6ZW4tY2EuY3J0MB0GA1UdDgQWBBRJC5wIvFKwsy1Frmv8fsBvUBr2ljANBgkqhkiG9w0BAQsFAAOCAQEAijdMPn+ZD89xEPtRxd34fNI6pwA1CWJhsPyMdypuJochE2NHdmM4H/2M0yH4ON1xQCXrO/rIUuf15vM+OmXEVDX6+2Kxl8CVavSYViV+un3aV+xku5A9qYk7UJlNFi7od6prEbLLYZrLr1J+Vavh94aCf5yJCOmZufwAYp+7NI6hb+fM+IeHT7lh8GdHdUwhDafH9jtlMOFJFxNfylPorArV3/xWA4mYCS3s8ElIgUl0/5Dt+0xSe1W5GrA6I+oC5LJFXr9joS3ssO6Dh0HQYw5UnHpirX8Qa4mxSWjEMUPaDQJSwUg1jJht9/q4KZ3Hvargizv827t5+Raw8nWYtQ==",
+   "uitkomst": {
+    "ok": {
+     "algorithm": "ES384",
+     "algorithmReference": 2
+    }
+   }
+  },
+  {
+   "invoer": "MIIEKTCCAxGgAwIBAgIUW0XBCudn/1Uy4of4tCH1oZ6eXFkwDQYJKoZIhvcNAQELBQAwLzELMAkGA1UEBhMCQkUxIDAeBgNVBAMMF0RhZmtlREQgVEVTVCBDaXRpemVuIENBMB4XDTI2MTAwNDE5MTM1NVoXDTM2MTAwMTE5MTM1NVowczELMAkGA1UEBhMCQkUxJjAkBgNVBAMMHUphbiBTcGVjaW1lbiAoQXV0aGVudGljYXRpb24pMREwDwYDVQQEDAhTcGVjaW1lbjETMBEGA1UEKgwKSmFuIFBpZXRlcjEUMBIGA1UEBRMLODUwMzE1MTIzNjkwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCjaTpcNl2XXiPD15UqEYP9+Boc54mQt5fgh/zLuwbtHRApldjprAnS/YOYER4UBr0BEBlrfw6R+OvzreyaPIAwFE+t8z4D5hZg8d9BKUdS6h1jzLANKElahOHWyk7KHNK1MNEykscKFg2l5Fqxw/sGoXleW3xVSi/0qnXodJt3Cr2voAzMbaC97g9kHvHcHP2HU+d51Xak5gvjDUi0pPPh4AyUP+ebYOKMiavPzLk0OZBD6MqDO53KC6r3jmS1IbN28mBxaC4qIJ2medBC6+YCr8wA8qLqNoD/9+/COS+wEx3nDkRAOjQhn6v8pPHqYAXddPFYTdUn2rtmoYKF+OKdAgMBAAGjgfgwgfUwDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwIwFAYDVR0gBA0wCzAJBgdgOAwBAQICMB8GA1UdIwQYMBaAFOdLZX3UxZF5KV4mYnYNc6uKmXw/MGoGCCsGAQUFBwEBBF4wXDAkBggrBgEFBQcwAYYYaHR0cDovL29jc3AudGVzdC5pbnZhbGlkMDQGCCsGAQUFBzAChihodHRwOi8vY2VydHMudGVzdC5pbnZhbGlkL2NpdGl6ZW4tY2EuY3J0MB0GA1UdDgQWBBSxnbPU85GtekaiVgzFLlbWvUSmUTANBgkqhkiG9w0BAQsFAAOCAQEAXcsyKnsLyLFjZZdob4XU1bx9XmXslWDVM6AageudpUCmn8loQy+rDC3Zgz0eRC+uz3uX8LnOAGOLwY0LbZRIlesXHQLcCxmcq0f1LImUAzJ00L4EpfjYzHOfcmHIu0neoZizTFTLgeZxCIG4CC2ppb3S42oWNc9dkMwPpdblDZ+NH23cwbliHUAknrbW2pZXkoanbDrutIynA+BcWU6KgfoOlXsJZI9K34DCw4o8OzvU3k5HqUXwWqMhBx8E0+EFC8PifC4ZHfPNMPxC7JWSgl9bKjw/p/kMtkkN9u5n416gYwXUpupQwhMnjptlo9oGUMzZDVwNpBNjHZsQmIeMwg==",
+   "uitkomst": {
+    "ok": {
+     "algorithm": "RS256",
+     "algorithmReference": 8
+    }
+   }
+  },
+  {
+   "invoer": "AAAA",
+   "uitkomst": {
+    "fout": "invalid-data",
+    "bericht": "Geen DER-SEQUENCE"
+   }
+  },
+  {
+   "invoer": "MAA=",
+   "uitkomst": {
+    "fout": "invalid-data",
+    "bericht": "Certificaat zonder inhoud"
+   }
+  },
+  {
+   "invoer": "MIID",
+   "uitkomst": {
+    "fout": "invalid-data",
+    "bericht": "DER: afgekapt"
+   }
+  }
+ ]
+}

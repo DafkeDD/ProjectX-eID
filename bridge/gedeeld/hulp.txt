@@ -1,0 +1,59 @@
+dafke-eid {VERSIE}
+
+Lokale brug tussen je kaartlezer en toegelaten websites.
+
+Gebruik:
+  dafke-eid [commando] [opties]
+
+Commando's:
+  serve                 Start de bridge (standaard, ook zonder commando)
+  test                  Open de testpagina van de draaiende bridge in je browser
+  readers               Toon de kaartlezers en of er een kaart in zit
+  read                  Lees de eID in (persoonsgegevens worden gemaskeerd)
+  diag                  Toon de ruwe PC/SC-toestand (zonder persoonsgegevens)
+  install               Installeer voor deze gebruiker, met autostart en snelkoppeling
+  uninstall             Verwijder de installatie
+  config                Toon de instellingen van het geïnstalleerde programma, of pas de
+                        websites aan (met de opties hieronder); het programma herstart dan
+  skill                 Zet de Claude Code-skill in dit project (.claude/skills/dafkedd-eid)
+
+Opties voor serve:
+  --port <poort>        Poort op 127.0.0.1 (standaard 47820, of DAFKE_EID_PORT)
+  --origin <patroon>    Toegelaten website, mag meermaals of met komma's
+                        (standaard http://localhost:*, http://127.0.0.1:*, of DAFKE_EID_ORIGINS)
+                        Voorbeelden: https://app.voorbeeld.be, https://*.voorbeeld.be
+  --auth-origin <patr.> Website die mag AANMELDEN met PIN (aparte lijst, standaard geen;
+                        of DAFKE_EID_AUTH_ORIGINS). Mag meermaals of met komma's
+  --token <geheim>      Elke aanvraag moet dit token meesturen (of DAFKE_EID_TOKEN)
+  --no-testpage         Geen testpagina op http://127.0.0.1:<poort>/ (of DAFKE_EID_TESTPAGE=0)
+  --log-file <pad>      Schrijf het logboek (zonder persoonsgegevens) naar dit bestand
+  --config <pad>        Lees instellingen uit dit JSON-bestand
+
+Opties voor install / uninstall:
+  --port, --origin, --auth-origin, --token, --no-testpage   Bewaard in config.json
+  --silent              Geen browser openen, niet wachten (voor IT-uitrol)
+  --from-setup          (install, Windows) aangeroepen door de setup: geen eigen Apps-vermelding
+  --keep-files          (uninstall) bestanden laten staan; alleen autostart en snelkoppeling weg
+
+Opties voor config (laten de rest van de lijst staan; mag meermaals of met komma's):
+  --add-origin <patr.>        Website mag de kaart lezen
+  --remove-origin <patr.>     Website mag de kaart niet meer lezen
+  --add-auth-origin <patr.>   Website mag aanmelden met PIN
+  --remove-auth-origin <patr.> Website mag niet meer aanmelden met PIN
+  Voorbeeld: dafke-eid config --add-auth-origin https://app.voorbeeld.be
+
+Opties voor skill:
+  --dir <pad>           Projectmap (standaard de huidige map)
+  --force               Ook een eigen versie (zonder markering) overschrijven
+
+Opties voor read:
+  --reader <naam>       Gebruik deze kaartlezer (standaard: de eerste met een kaart)
+  --full                Toon alle gegevens, niet gemaskeerd
+  --json                Toon alle gegevens als JSON (foto in base64)
+  --no-photo            Lees de foto niet
+
+Algemeen:
+  --mock                Gebruik een virtuele lezer met voorbeeldkaart
+  --debug               Toon technische fouten van de kaartlezer (PC/SC)
+  -v, --version         Toon de versie
+  -h, --help            Toon deze hulp

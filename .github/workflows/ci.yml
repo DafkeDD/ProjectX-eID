@@ -116,15 +116,87 @@ jobs:
           docker logs projectx-ci
           exit 1
 
+  # Het eID-programma in Rust (bridge/), naast het Node-programma. Zie bridge/README.md.
+  bridge:
+    name: bridge (Rust, Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            bridge/target
+          key: rust-${{ runner.os }}-${{ hashFiles('bridge/Cargo.lock', 'bridge/rust-toolchain.toml') }}
+      - run: sudo apt-get update && sudo apt-get install -y libpcsclite-dev
+      - run: npm ci
+      - run: npm run test:bridge
+      - name: Vergelijken met het Node-programma (virtuele lezer en nagebootste kaartlezer)
+        run: npm run test:programma
+      - run: npx playwright install --with-deps chromium
+      - name: Toestellenpagina (nagebootste seriële kabel en echte map)
+        run: npm run test:toestellen
+
+  setup-rust:
+    name: testsetup (Rust, Windows)
+    needs: setup
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            bridge/target
+          key: rust-${{ runner.os }}-${{ hashFiles('bridge/Cargo.lock', 'bridge/rust-toolchain.toml') }}
+      - run: npm ci
+      - run: npm run test:bridge
+      - name: Vergelijken met het Node-programma (virtuele lezer)
+        run: npm run test:programma
+      - run: npx playwright install chromium
+      - name: Toestellenpagina (echte map)
+        run: npm run test:toestellen
+      - name: Inno Setup klaarzetten
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+      - run: npm run build:installer -- --rust
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-setup
+          path: build/node-setup
+      - name: Testsetup over de Node-setup installeren, terugkeren en verwijderen
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./scripts/test-rust-setup.ps1 -NodeSetup build/node-setup/projectx-eid-setup.exe -RustSetup build/installer/projectx-eid-setup-rust.exe -RustExe build/installer/dafke-eid-rust-windows-x64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup-rust
+          path: |
+            build/installer/projectx-eid-setup-rust.exe
+            build/installer/projectx-eid-setup-rust.exe.sha256
+          if-no-files-found: error
+
   # Eén vaste naam om als vereiste check voor main in te stellen.
   ci-check:
     name: CI-check
     if: always()
-    needs: [check, setup, docker]
+    needs: [check, setup, docker, bridge, setup-rust]
     runs-on: ubuntu-latest
     steps:
       - run: |
-          echo "check: ${{ needs.check.result }}, setup: ${{ needs.setup.result }}, docker: ${{ needs.docker.result }}"
-          if [ "${{ needs.check.result }}" != "success" ] || [ "${{ needs.setup.result }}" != "success" ] || [ "${{ needs.docker.result }}" != "success" ]; then
+          echo "check: ${{ needs.check.result }}, setup: ${{ needs.setup.result }}, docker: ${{ needs.docker.result }}, bridge: ${{ needs.bridge.result }}, setup-rust: ${{ needs.setup-rust.result }}"
+          if [ "${{ needs.check.result }}" != "success" ] || [ "${{ needs.setup.result }}" != "success" ] || [ "${{ needs.docker.result }}" != "success" ] || [ "${{ needs.bridge.result }}" != "success" ] || [ "${{ needs.setup-rust.result }}" != "success" ]; then
             exit 1
           fi

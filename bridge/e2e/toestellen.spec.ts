@@ -1,0 +1,244 @@
+/** De toestellenpagina, in het echte programma, met een nagebootste seriële kabel en een echte map. */
+import { expect, test as base, type Page } from "@playwright/test";
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const EXE = resolve(import.meta.dirname, `../target/release/dafke-eid${process.platform === "win32" ? ".exe" : ""}`);
+
+class Programma {
+  url = "";
+  private child: ChildProcess | undefined;
+  constructor(
+    readonly dir: string,
+    private readonly extra: string[] = [],
+  ) {}
+
+  async start(): Promise<void> {
+    if (!existsSync(EXE)) throw new Error(`${EXE} ontbreekt. Draai "npm run test:toestellen" in de hoofdmap.`);
+    const args = ["serve", "--mock", "--port", "0", "--origin", "https://app.voorbeeld.be", "--config", join(this.dir, "config.json"), ...this.extra];
+    const child = spawn(EXE, args, { stdio: ["ignore", "pipe", "pipe"] });
+    this.child = child;
+    this.url = await new Promise((done, fail) => {
+      let text = "";
+      child.stdout.on("data", (chunk: Buffer) => {
+        text += chunk.toString("utf8");
+        const url = /luistert op (\S+)/.exec(text)?.[1];
+        if (url) done(url);
+      });
+      child.on("exit", () => fail(new Error(`Programma stopte: ${text}`)));
+    });
+  }
+  async stop(): Promise<void> {
+    const child = this.child;
+    if (!child || child.exitCode !== null) return;
+    await new Promise((done) => {
+      child.on("exit", done);
+      child.kill();
+    });
+  }
+}
+
+const test = base.extend<{ programma: Programma }>({
+  programma: async ({ page }, use) => {
+    const programma = new Programma(mkdtempSync(join(tmpdir(), "toestellen-")));
+    await programma.start();
+    const fouten: string[] = [];
+    page.on("pageerror", (error) => fouten.push(String(error)));
+    await use(programma);
+    await programma.stop();
+    rmSync(programma.dir, { recursive: true, force: true });
+    expect(fouten).toEqual([]);
+  },
+});
+
+async function open(page: Page, programma: Programma) {
+  await page.goto(`${programma.url}/toestellen`);
+  await expect(page.getByRole("status")).toHaveText("Verbonden met het programma.");
+}
+
+async function voegMapToe(page: Page, naam: string, map: string) {
+  await page.getByLabel("Naam").fill(naam);
+  await page.getByLabel("Verbinding").selectOption("Map met bestanden");
+  await page.getByLabel("Volledig pad van de map").fill(map);
+  await page.getByRole("button", { name: "Toevoegen", exact: true }).click();
+}
+
+const toestel = (page: Page, naam: string) => page.locator("#devices li").filter({ hasText: naam });
+const berichten = (page: Page) => page.locator("#messages li");
+
+test("map: nieuwe bestanden verschijnen meteen, en niets wordt bewaard", async ({ page, programma }) => {
+  const map = join(programma.dir, "metingen");
+  mkdirSync(map);
+  writeFileSync(join(map, "oud.xml"), "<oud/>");
+  await open(page, programma);
+  await expect(page.getByText("Nog geen toestellen.")).toBeVisible();
+  await voegMapToe(page, "Tonoref XML", map);
+  await expect(toestel(page, "Tonoref XML").locator(".badge")).toHaveClass(/ok/);
+
+  // Zoals het toestel het schrijft: XML in UTF-16. HTML in een meting mag nooit uitgevoerd worden.
+  writeFileSync(join(map, "nieuw.xml"), Buffer.from("\ufeff<Data><b>Zoë</b><img src=x onerror=alert(1)></Data>", "utf16le"));
+  await expect(berichten(page)).toHaveCount(1);
+  await expect(berichten(page).locator(".text")).toHaveText("<Data><b>Zoë</b><img src=x onerror=alert(1)></Data>");
+  await expect(berichten(page)).toContainText("nieuw.xml");
+  await expect(page.locator("#messages img")).toHaveCount(0);
+  await expect(berichten(page).getByText("nagebootst")).toHaveCount(0);
+  await berichten(page).getByText("Hex").click();
+  await expect(berichten(page).locator(".hex")).toContainText("ff fe 3c 00 44 00");
+
+  await page.reload();
+  await expect(toestel(page, "Tonoref XML")).toBeVisible();
+  await expect(page.getByText("Nog niets ontvangen.")).toBeVisible();
+  await expect(berichten(page)).toHaveCount(0);
+});
+
+test("COM-poort: metingen komen binnen met zichtbare stuurtekens", async ({ page, programma }) => {
+  test.skip(process.platform !== "linux", "pseudo-terminals bestaan alleen op Linux; met een echt toestel testen blijft handwerk");
+  // Een pseudo-terminal speelt het toestel: wat we op stdin zetten, komt uit de "kabel".
+  const script = "import os,pty,sys,tty\nm,s=pty.openpty()\ntty.setraw(s)\nprint(os.ttyname(s),flush=True)\nfor l in sys.stdin: os.write(m,bytes.fromhex(l))";
+  const nep = spawn("python3", ["-c", script], { stdio: ["pipe", "pipe", "inherit"] });
+  try {
+    const poort = await new Promise<string>((done) => nep.stdout.once("data", (chunk: Buffer) => done(chunk.toString("utf8").trim())));
+    await open(page, programma);
+    await page.getByLabel("Naam").fill("Tonoref");
+    await page.getByLabel("COM-poort", { exact: true }).fill(poort);
+    await page.getByLabel("Snelheid (baud)").selectOption("9600");
+    await page.getByLabel("Databits").selectOption("8");
+    await page.getByLabel("Pariteit").selectOption("geen");
+    await page.getByLabel("Stopbits").selectOption("1");
+    await expect(page.getByLabel(/DTR\/RTS/)).toBeChecked();
+    await page.getByRole("button", { name: "Toevoegen", exact: true }).click();
+    await expect(toestel(page, "Tonoref").locator(".badge")).toHaveText("verbonden");
+    await expect(toestel(page, "Tonoref")).toContainText("9600 baud, 8 databits, geen pariteit, 1 stopbit");
+    nep.stdin.write(`${Buffer.from("\x01DRM\x02R 1.25\x04").toString("hex")}\n`);
+    await expect(berichten(page).locator(".text")).toHaveText("<SOH>DRM<STX>R 1.25<EOT>");
+  } finally {
+    nep.kill();
+  }
+});
+
+test("wijzigen, annuleren, verwijderen, en bewaren na herstarten", async ({ page, programma }) => {
+  await open(page, programma);
+  await voegMapToe(page, "Lezer", join(programma.dir, "bestaat-niet"));
+  await expect(toestel(page, "Lezer").locator(".badge")).toHaveText("niet verbonden");
+  await expect(toestel(page, "Lezer")).toContainText("bestaat niet");
+
+  await page.getByRole("button", { name: "Lezer wijzigen" }).click();
+  await expect(page.getByLabel("Volledig pad van de map")).toHaveValue(join(programma.dir, "bestaat-niet"));
+  await page.getByRole("button", { name: "Annuleren" }).click();
+  await expect(page.getByRole("heading", { name: "Toestel toevoegen" })).toBeVisible();
+  await expect(page.getByLabel("Naam")).toHaveValue("");
+
+  await page.getByRole("button", { name: "Lezer wijzigen" }).click();
+  await page.getByLabel("Naam").fill("Andere naam");
+  await page.getByLabel("Volledig pad van de map").fill(programma.dir);
+  await page.getByLabel("Soort bestanden").fill("txt");
+  await page.getByRole("button", { name: "Bewaren" }).click();
+  await expect(page.locator("#devices li")).toHaveCount(1);
+  await expect(toestel(page, "Andere naam")).toContainText("*.txt");
+
+  await programma.stop();
+  await expect(page.getByRole("status")).toContainText("Geen verbinding");
+  await programma.start(); // andere poort
+  await open(page, programma);
+  await expect(toestel(page, "Andere naam").locator(".badge")).toHaveText("verbonden");
+
+  await page.getByRole("button", { name: "Andere naam verwijderen" }).click();
+  await expect(page.getByText("Nog geen toestellen.")).toBeVisible();
+  expect(JSON.parse(readFileSync(join(programma.dir, "toestellen.json"), "utf8"))).toEqual({ devices: [] });
+});
+
+test("foute invoer wordt uitgelegd en niet bewaard", async ({ page, programma }) => {
+  await open(page, programma);
+  await voegMapToe(page, "Fout", "metingen");
+  await expect(page.getByText("Fout: geef het volledige pad van de map")).toBeVisible();
+  await expect(page.locator("#devices li")).toHaveCount(0);
+  await page.getByLabel("Volledig pad van de map").fill(programma.dir);
+  await page.getByRole("button", { name: "Toevoegen", exact: true }).click();
+  await expect(page.locator("#devices li")).toHaveCount(1);
+  await voegMapToe(page, "fout", programma.dir);
+  await expect(page.getByText("Er is al een toestel met de naam fout")).toBeVisible();
+});
+
+test("nabootsen werkt zonder toestel en is duidelijk gemerkt; wissen maakt leeg", async ({ page, programma }) => {
+  await open(page, programma);
+  await expect(page.getByRole("button", { name: "Nabootsen" })).toBeDisabled();
+  await voegMapToe(page, "Nep", programma.dir);
+  await expect(toestel(page, "Nep")).toBeVisible();
+  await page.locator("#simulate-device").selectOption("Nep");
+  await page.getByLabel("Bericht").fill("<STX>OD 1.00<CR><EOT> <onbekend>");
+  await page.getByRole("button", { name: "Nabootsen" }).click();
+  await expect(berichten(page).locator(".badge")).toHaveText("nagebootst");
+  await expect(berichten(page).locator(".text")).toContainText("<STX>OD 1.00<CR>");
+  await berichten(page).getByText("Hex").click();
+  await expect(berichten(page).locator(".hex")).toContainText("02 4f 44 20 31 2e 30 30 0d 04");
+  await page.getByRole("button", { name: "Wissen" }).click();
+  await expect(berichten(page)).toHaveCount(0);
+  await expect(page.getByText("Nog niets ontvangen.")).toBeVisible();
+});
+
+test("alleen de eigen pagina mag toestellen zien of instellen", async ({ request, programma }) => {
+  const json = { "Content-Type": "application/json" };
+  const paden = ["devices", "devices/ports", "devices/events"].map((p) => `${programma.url}/v1/test/${p}`);
+  const anderen: Record<string, string>[] = [{ Origin: "https://app.voorbeeld.be" }, { Origin: "https://evil.be" }, { "Sec-Fetch-Site": "cross-site" }, {}];
+  for (const headers of anderen) {
+    for (const pad of paden) expect((await request.get(pad, { headers })).status()).toBe(403);
+    for (const pad of [paden[0]!, `${paden[0]}/simulate`]) {
+      expect((await request.post(pad, { headers: { ...headers, ...json }, data: "{}" })).status()).toBe(403);
+    }
+  }
+  // Ook met Sec-Fetch-Site alleen lukt wijzigen niet: daar hoort altijd een Origin bij.
+  expect((await request.post(paden[0]!, { headers: { ...json, "Sec-Fetch-Site": "same-origin" }, data: "{}" })).status()).toBe(403);
+  const eigen = { Origin: programma.url };
+  expect((await request.get(paden[0]!, { headers: eigen })).status()).toBe(200);
+  expect((await request.post(paden[0]!, { headers: { ...eigen, "Content-Type": "text/plain" }, data: "{}" })).status()).toBe(400);
+});
+
+test("een nagebootste meting komt niet in de events van andere websites", async ({ page, programma }) => {
+  const stop = new AbortController();
+  const response = await fetch(`${programma.url}/v1/events`, { headers: { Origin: "https://app.voorbeeld.be" }, signal: stop.signal });
+  let ontvangen = "";
+  const lezen = (async () => {
+    const reader = response.body!.getReader();
+    for (let deel = await reader.read(); !deel.done; deel = await reader.read()) ontvangen += Buffer.from(deel.value).toString("utf8");
+  })().catch(() => {});
+  await open(page, programma);
+  await voegMapToe(page, "Nep", programma.dir);
+  await page.getByLabel("Bericht").fill("GEHEIME-METING");
+  await page.getByRole("button", { name: "Nabootsen" }).click();
+  await expect(berichten(page)).toHaveCount(1);
+  stop.abort();
+  await lezen;
+  expect(ontvangen).toContain("event: status");
+  expect(ontvangen).not.toContain("METING");
+});
+
+test("met een token vraagt de pagina dat eerst", async ({ page }) => {
+  const programma = new Programma(mkdtempSync(join(tmpdir(), "toestellen-")), ["--token", "geheim"]);
+  await programma.start();
+  try {
+    await page.goto(`${programma.url}/toestellen`);
+    await expect(page.getByRole("status")).toHaveText("Dit programma vraagt een token.");
+    await page.getByLabel("Token van dit programma").fill("fout");
+    await page.getByRole("button", { name: "Verbinden" }).click();
+    await expect(page.getByRole("status")).toHaveText("Token ontbreekt of klopt niet");
+    await page.getByLabel("Token van dit programma").fill("geheim");
+    await page.getByRole("button", { name: "Verbinden" }).click();
+    await expect(page.getByRole("status")).toHaveText("Verbonden met het programma.");
+    await expect(page.getByLabel("Token van dit programma")).toBeHidden();
+  } finally {
+    await programma.stop();
+    rmSync(programma.dir, { recursive: true, force: true });
+  }
+});
+
+test("link naar de eID-testpagina, en bruikbaar op een smal scherm", async ({ page, programma }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open(page, programma);
+  await voegMapToe(page, "Toestel met een heel lange naam", join(programma.dir, "een/heel/lang/pad/naar/de/metingen/van/het/toestel"));
+  await expect(page.locator("#devices li")).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole("link", { name: "eID-testpagina" }).click();
+  await expect(page.getByRole("heading", { name: "DafkeDD eID" })).toBeVisible();
+});

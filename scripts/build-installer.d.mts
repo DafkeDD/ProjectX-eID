@@ -5,6 +5,7 @@ export interface InstallerConfig {
   setupName: string;
 }
 export function readInstallerConfig(raw: unknown): InstallerConfig;
+export function rustConfig(config: InstallerConfig): InstallerConfig;
 export function setupCommand(
   config: InstallerConfig,
   options: { version: string; exe: string; outDir: string; iscc?: string; script?: string },
